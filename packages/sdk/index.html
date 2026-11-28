@@ -12,6 +12,7 @@
   </head>
   <body>
     <h1>DOEM SDK Test</h1>
+    <button id="send-30">Send 30 events</button>
     <button id="send-10">Send 10 events</button>
     <button id="send-3">Send 3 events</button>
   </body>
@@ -35,6 +36,13 @@
             window.doem.track("test_event", { index: i });
           }
           console.log("[DOEM TEST] Sent 10 events to SDK");
+        });
+
+        document.querySelector("#send-30").addEventListener("click", () => {
+          for (let i = 0; i < 30; i++) {
+            window.doem.track("test_event", { index: i });
+          }
+          console.log("[DOEM TEST] Sent 30 events to SDK");
         });
 
         document.querySelector("#send-3").addEventListener("click", () => {

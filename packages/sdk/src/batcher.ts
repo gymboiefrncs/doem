@@ -28,21 +28,43 @@ export const createBatcher = (
 
       const pendingBatches = await storage.getPendingBatches();
 
-      for (const batch of pendingBatches) {
-        const events = await storage.getBatchEvents(batch.batchId);
+      const batchQueue = [...pendingBatches];
 
-        if (events.length === 0) continue;
+      const worker = async () => {
+        while (batchQueue.length > 0) {
+          const batch = batchQueue.shift();
 
-        try {
-          await storage.updateBatchStatus(batch.batchId, "sending");
+          if (!batch) continue;
 
-          await transport.send(events.map((event) => event.payload));
-          // if successful, delete the batch and its events. implement later
-        } catch (error) {
-          console.error("Failed to send batch:", error);
-          await storage.updateBatchStatus(batch.batchId, "pending");
+          try {
+            const events = await storage.getBatchEvents(batch.batchId);
+            if (events.length === 0) continue;
+
+            await storage.updateBatchStatus(batch.batchId, "sending");
+
+            const t0 = performance.now();
+            console.log(`[batch ${batch.batchId}] send start @ ${new Date().toISOString()}`);
+
+            await transport.send(events.map((event) => event.payload));
+
+            console.log(
+              `[batch ${batch.batchId}] send end   @ ${new Date().toISOString()} (${Math.round(performance.now() - t0)}ms)`
+            );
+
+            // if successful, delete the batch and its events. implement later
+          } catch (error) {
+            console.error("Failed to send batch:", error);
+            // if failed, implement retry later. this handling is temporary
+            try {
+              await storage.updateBatchStatus(batch.batchId, "pending");
+            } catch {
+              console.log("Failed to update batch status to pending after failed send");
+            }
+          }
         }
-      }
+      };
+      const workers = Array.from({ length: 3 }, worker);
+      await Promise.allSettled(workers);
     } finally {
       isFlushing = false;
 
@@ -54,7 +76,6 @@ export const createBatcher = (
       }
     }
   };
-
   const addEvent = async (event: TrackEvent) => {
     await storage.addEvent(event);
     const pendingEvents = await storage.getPendingEvents();
