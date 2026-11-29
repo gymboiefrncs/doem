@@ -1,5 +1,5 @@
 import type { TrackEvent } from "./tracker";
-import type { StoredBatch, StoredEvent } from "./types";
+import type { result, StoredBatch, StoredEvent } from "./types";
 
 export const createStorage = (db: IDBDatabase) => {
   const addEvent = (event: TrackEvent): Promise<void> => {
@@ -213,12 +213,52 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
+  const acknowledgeBatch = (batchId: string, results: result[]): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["events", "batches"], "readwrite");
+      const batchStore = tx.objectStore("batches");
+      const eventStore = tx.objectStore("events");
+
+      const batchRequest = batchStore.get(batchId);
+
+      batchRequest.onsuccess = () => {
+        const batch = batchRequest.result as StoredBatch;
+
+        if (!batch) return;
+
+        for (const event of results) {
+          const eventKey = [batch.websiteId, event.eventId];
+
+          if (event.status === "accepted") {
+            eventStore.delete(eventKey);
+          } else if (event.status === "rejected") {
+            const eventRequest = eventStore.get(eventKey);
+            eventRequest.onsuccess = () => {
+              const event = eventRequest.result as StoredEvent;
+              if (!event) return;
+
+              event.batchId = null;
+              eventStore.put(event);
+            };
+          }
+        }
+
+        batchStore.delete(batchId);
+      };
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+
   return {
     addEvent,
     createBatch,
     getPendingEvents,
     getPendingBatches,
     getBatchEvents,
-    updateBatchStatus
+    updateBatchStatus,
+    acknowledgeBatch
   };
 };

@@ -17,3 +17,15 @@ export interface StoredBatch {
   createdAt: number;
   nextAttemptAt: number | null;
 }
+
+export type result =
+  | {
+      eventId: string;
+      status: "rejected";
+      reason: string;
+    }
+  | {
+      eventId: string;
+      status: "accepted";
+      reason?: undefined;
+    };

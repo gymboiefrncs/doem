@@ -30,31 +30,51 @@ describe("createTransport", () => {
     vi.unstubAllGlobals();
   });
 
-  it("POSTs the event as JSON to the events endpoint", async () => {
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+  it("POSTs events as JSON to the events endpoint", async () => {
+    const events = [event];
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        received: 1,
+        accepted: 1,
+        rejected: 0,
+        result: [{ eventId: event.eventId, status: "accepted" }]
+      })
+    });
+
     const transport = createTransport({ apiUrl });
 
-    await transport.send(event);
+    await transport.send(events);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(`${apiUrl}/events`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(event)
+      body: JSON.stringify({ events })
     });
   });
 
   it("throws with the status code when the server responds with an error", async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: vi.fn().mockResolvedValue("Internal server error")
+    });
+
     const transport = createTransport({ apiUrl });
 
-    await expect(transport.send(event)).rejects.toThrow("Failed to send event: 500");
+    await expect(transport.send([event])).rejects.toThrow(
+      "Failed to send batch: 500 - Internal server error"
+    );
   });
 
   it("rejects when the network request fails", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+
     const transport = createTransport({ apiUrl });
 
-    await expect(transport.send(event)).rejects.toThrow("fetch failed");
+    await expect(transport.send([event])).rejects.toThrow("fetch failed");
   });
 });

@@ -42,16 +42,9 @@ export const createBatcher = (
 
             await storage.updateBatchStatus(batch.batchId, "sending");
 
-            const t0 = performance.now();
-            console.log(`[batch ${batch.batchId}] send start @ ${new Date().toISOString()}`);
+            const res = await transport.send(events.map((event) => event.payload));
 
-            await transport.send(events.map((event) => event.payload));
-
-            console.log(
-              `[batch ${batch.batchId}] send end   @ ${new Date().toISOString()} (${Math.round(performance.now() - t0)}ms)`
-            );
-
-            // if successful, delete the batch and its events. implement later
+            await storage.acknowledgeBatch(batch.batchId, res.result);
           } catch (error) {
             console.error("Failed to send batch:", error);
             // if failed, implement retry later. this handling is temporary
