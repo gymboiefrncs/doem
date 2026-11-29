@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createTracker } from "../../src/tracker";
 
-const { send } = vi.hoisted(() => ({
-  send: vi.fn().mockResolvedValue(undefined)
+const { addEvent } = vi.hoisted(() => ({
+  addEvent: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock("../../src/visitor", () => ({
@@ -14,9 +13,19 @@ vi.mock("../../src/session", () => ({
   getOrCreateSession: vi.fn(() => ({ sessionId: "mock-session-id", lastActivity: 0 }))
 }));
 
-vi.mock("../../src/transport", () => ({
-  createTransport: vi.fn(() => ({ send }))
+vi.mock("../../src/batcher", () => ({
+  createBatcher: vi.fn(() => ({ addEvent }))
 }));
+
+vi.mock("../../src/idb", () => ({
+  openDatabase: vi.fn().mockResolvedValue({})
+}));
+
+vi.mock("../../src/transport", () => ({
+  createTransport: vi.fn(() => ({}))
+}));
+
+vi.mock("../../src/storage", () => ({ createStorage: vi.fn(() => {}) }));
 
 const config = {
   websiteId: "test-website-id",
@@ -41,14 +50,14 @@ describe("createTracker", () => {
   });
 
   describe("track", () => {
-    it("exposes a track and trackPageView function", () => {
-      const tracker = createTracker(config);
+    it("exposes a track and trackPageView function", async () => {
+      const tracker = await createTracker(config);
       expect(tracker).toHaveProperty("track");
       expect(tracker).toHaveProperty("trackPageView");
     });
 
-    it("builds a complete event from the current page state", () => {
-      const tracker = createTracker(config);
+    it("builds a complete event from the current page state", async () => {
+      const tracker = await createTracker(config);
 
       const event = tracker.track("button_click", { plan: "pro" });
 
@@ -66,35 +75,35 @@ describe("createTracker", () => {
       });
     });
 
-    it("sends the same event it returns through the transport", () => {
-      const tracker = createTracker(config);
+    it("adds the same event it returns through the batcher", async () => {
+      const tracker = await createTracker(config);
 
       const event = tracker.track("button_click", { plan: "pro" });
 
-      expect(send).toHaveBeenCalledTimes(1);
-      expect(send).toHaveBeenCalledWith(event);
+      expect(addEvent).toHaveBeenCalledTimes(1);
+      expect(addEvent).toHaveBeenCalledWith(event);
     });
 
-    it("includes the referrer when the document has one", () => {
+    it("includes the referrer when the document has one", async () => {
       vi.spyOn(document, "referrer", "get").mockReturnValue("https://example.com/");
-      const tracker = createTracker(config);
+      const tracker = await createTracker(config);
 
       const event = tracker.track("page_view");
 
       expect(event.referrer).toBe("https://example.com/");
     });
 
-    it("logs and still returns the event when the transport rejects", async () => {
+    it("logs and still returns the event when adding it to the batcher fails", async () => {
       const error = new Error("boom");
-      send.mockRejectedValueOnce(error);
+      addEvent.mockRejectedValueOnce(error);
       const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      const tracker = createTracker(config);
+      const tracker = await createTracker(config);
 
       const event = tracker.track("button_click");
       await vi.advanceTimersByTimeAsync(0);
 
       expect(event.eventName).toBe("button_click");
-      expect(consoleError).toHaveBeenCalledWith("[DOEM] Failed to send event:", error);
+      expect(consoleError).toHaveBeenCalledWith("[DOEM] Failed to add event to batcher:", error);
     });
   });
 });

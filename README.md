@@ -1,82 +1,13 @@
-# Website Analytics Platform
+# DOEM
 
-An anonymous website analytics platform built with TypeScript. It allows website owners to track visitors, sessions, page views, and custom events without requiring traditional user accounts.
+A lightweight website analytics platform built with TypeScript. Add a script tag to your site to record page views and custom events, which are stored in PostgreSQL. Website owners get credentials instead of user accounts.
 
-This project is being developed as a learning project focused on backend engineering, system architecture, database design, and API development.
+## Background
 
-## Project Goals
+DOEM is being built to give website owners a simple way to see how their sites are used, without email-and-password accounts. The goal:
 
-- Build a lightweight website analytics platform.
-- Collect anonymous visitor and website activity data.
-- Provide website owners with a private analytics dashboard.
-- Avoid traditional email-and-password accounts.
-- Learn backend engineering through a practical project.
+- A browser SDK that collects visitor, session, page view, and custom event data.
+- A backend that receives and stores that data per website.
+- A private analytics dashboard where owners view their data, signed in with the credentials generated when they register a website.
 
-## Tech Stack
-
-TypeScript - Primary programming language
-Node.js - JavaScript runtime
-Fastify - Backend HTTP framework
-PostgreSQL - Primary database
-pg - PostgreSQL client for Node.js
-Zod - Data validation and shared schemas
-pnpm - Package manager and monorepo workspace management
-node-pg-migrate - Database migration management
-esbuld - SDK bundler
-Next.js - Frontend framework
-
-## Architecture
-
-The project uses a monorepo structure containing separate applications and shared packages.
-
-- **Backend:** Handles website registration, event ingestion, authentication, and analytics queries.
-- **SDK:** A browser JavaScript library installed on customer websites to collect analytics data.
-- **Dashboard:** A web interface where website owners can view analytics.
-- **Packages/Shared:** Contains reusable TypeScript types and validation schemas.
-
-## Project Structure
-
-```text
-analytics-platform/
-├── apps/
-│   ├── backend/
-│   ├── sdk/
-│   └── dashboard/
-├── packages/
-│   └── shared/
-├── docs/
-│   ├── architecture.md
-│   ├── database.md
-│   ├── decisions.md
-│   └── development-notes.md
-├── package.json
-├── pnpm-workspace.yaml
-├── pnpm-lock.yaml
-└── tsconfig.base.json
-```
-
-Some applications and documentation describe planned functionality that has not yet been implemented.
-
-## Current Development Scope
-
-The first development phase focuses on the backend.
-
-Initial feature:
-
-1. Website registration.
-
-During registration, the backend will generate:
-
-- A Website ID.
-- A dashboard access token.
-- A recovery key.
-
-The dashboard token and recovery key will be stored as hashes in PostgreSQL. Their original values will be returned to the website owner once.
-
-## Development Philosophy
-
-Build the project incrementally.
-
-Avoid introducing unnecessary infrastructure or complexity before it is needed. Understand the purpose of each component before implementing it.
-
-See the `docs/` directory for architecture, database design, technical decisions, and development notes.
+It is also a learning project focused on backend engineering, system architecture, database design, and API development, and it is built incrementally.

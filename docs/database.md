@@ -43,7 +43,7 @@ Registered website properties.
 | `dashboard_token_hash` | TEXT         | Not null                                      | Hash of the dashboard access token. The original token is returned to the owner once, at registration. |
 | `recovery_key_hash`    | TEXT         | Not null                                      | Hash of the recovery key. The original key is returned to the owner once, at registration.             |
 | `created_at`           | TIMESTAMPTZ  | Default `current_timestamp`                   | When the website was registered.                                                                       |
-| `updated_at`           | TIMESTAMPTZ  | Default `current_timestamp`                   | When the website was last modified.                                                                    |
+| `updated_at`           | TIMESTAMPTZ  | Default `current_timestamp`                   | Intended to track the last modification. Nothing updates it yet, so it currently equals `created_at`.  |
 
 ---
 
@@ -64,7 +64,7 @@ Unique anonymous visitors, scoped to a website.
 
 ## Table: `sessions`
 
-Individual browsing sessions. A session expires after 30 minutes of inactivity.
+Individual browsing sessions. The SDK decides when a session ends: it starts a new session after 30 minutes of inactivity. The database only records `started_at` and `last_activity_at`.
 
 **Primary key:** `(website_id, session_id)`
 **Foreign key:** `(website_id, visitor_id)` → `visitors(website_id, visitor_id)` (cascade delete)
@@ -107,6 +107,6 @@ Tracked website activity, including page views and custom events.
 - SDK-generated IDs are only unique per website, so identity is always the composite `(website_id, <id>)`.
 - Composite foreign keys guarantee that a session's website matches its visitor's, and an event's website matches its session's.
 - Deleting a website cascades to its visitors, sessions, and events.
-- Event primary keys prevent duplicate events, which makes ingestion idempotent.
+- The event primary key prevents duplicate rows. Combined with `INSERT ... ON CONFLICT DO NOTHING` in the ingestion query, this makes ingestion idempotent.
 - Credentials are stored only as hashes.
 - Visitors and sessions are stored separately from events, and the backend must create them before inserting an event.

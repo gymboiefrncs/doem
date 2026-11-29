@@ -4,7 +4,10 @@ import { initialize } from "../../src/client";
 import { createTracker } from "../../src/tracker";
 
 vi.mock("../../src/tracker", () => ({
-  createTracker: vi.fn(() => ({ track: vi.fn() }))
+  createTracker: vi.fn().mockResolvedValue({
+    track: vi.fn(),
+    trackPageView: vi.fn()
+  })
 }));
 
 describe("initialize", () => {
@@ -12,15 +15,17 @@ describe("initialize", () => {
     vi.clearAllMocks();
   });
 
-  it("throws when websiteId is missing", () => {
-    expect(() => initialize({ websiteId: undefined })).toThrow("[DOEM] websiteId is required");
+  it("throws when websiteId is missing", async () => {
+    await expect(() => initialize({ websiteId: undefined })).rejects.toThrow(
+      "[DOEM] websiteId is required"
+    );
     expect(createTracker).not.toHaveBeenCalled();
   });
 
-  it("creates a tracker with the default API URL", () => {
+  it("creates a tracker with the default API URL", async () => {
     const websiteId = "test-website-id";
 
-    const result = initialize({ websiteId });
+    const result = await initialize({ websiteId });
 
     expect(createTracker).toHaveBeenCalledWith({
       websiteId,

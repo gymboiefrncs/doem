@@ -2,3 +2,4 @@ node_modules
 dist
 .env
 scripts
+docs/development-notes.md

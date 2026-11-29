@@ -1,199 +1,254 @@
-# System Architecture
+# Architecture
 
 ## Overview
 
-DOEM is a monorepo containing one backend application and two packages used by the backend and browser SDK.
+DOEM is a website analytics system. Website owners install a small JavaScript tracker on their site. The tracker records page views and custom events in the visitor's browser, batches them, and sends them to a backend that stores them in PostgreSQL.
 
-Current workspace components:
+**Non-goals**
 
-1. Backend API
-2. Browser SDK package
-3. Shared package
+- Identifying individual people or tracking them across devices or browsers.
+- Account-based authentication, email recovery, or multi-user management.
 
-The shared package contains reusable schemas and types used across packages.
+### What exists today
 
-## System Components
+| Area                                                                  | Status on this branch                                                                     |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Website registration (`POST /api/v1/websites`)                        | Implemented                                                                               |
+| Event ingestion (`POST /api/v1/events`, batched, per-event acks)      | Implemented                                                                               |
+| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery | Implemented                                                                               |
+| Analytics read endpoints and dashboard                                | **Not implemented**                                                                       |
+| Dashboard authentication and credential recovery                      | **Not implemented** (credentials are generated and stored, but nothing verifies them yet) |
+| Rate limiting and ingestion abuse protection                          | **Not implemented**                                                                       |
 
-### 1. Backend (`apps/backend`)
+### System diagram
 
-The backend handles server-side operations.
-
-Responsibilities:
-
-- Register websites.
-- Generate website credentials.
-- Validate incoming requests.
-- Receive and process analytics events.
-- Manage visitor and session records.
-- Store analytics events.
-
-**Technology:** Node.js, TypeScript, Fastify, PostgreSQL, and `pg`.
-
-The backend communicates with PostgreSQL and exposes HTTP API endpoints.
-
-### 2. SDK (`packages/sdk`)
-
-The SDK is a JavaScript tracking library installed on customer websites.
-
-Responsibilities:
-
-- Initialize using the Website ID.
-- Generate or retrieve an anonymous Visitor ID.
-- Manage visitor sessions.
-- Track automatic and custom events.
-- Build and send event payloads to the backend.
-
-The SDK is written in TypeScript and bundled into browser-compatible JavaScript using esbuild.
-
-It initializes from a script tag by reading `data-website-id`.
-
-Example installation:
-
-```html
-<script src="https://cdn.yourdomain.com/tracker.js" data-website-id="CUSTOMER_WEBSITE_ID"></script>
+```mermaid
+flowchart LR
+    subgraph Browser["Customer website (browser)"]
+        T["Tracker<br/>track / trackPageView"]
+        B[Batcher]
+        IDB[("IndexedDB<br/>events + batches")]
+        LS[("localStorage<br/>visitor + session IDs")]
+        TR[Transport]
+        T --> LS
+        T --> B
+        B <--> IDB
+        B --> TR
+    end
+    TR -- "POST /api/v1/events<br/>(up to 10 events)" --> API
+    Owner([Website owner]) -- "POST /api/v1/websites" --> API
+    subgraph Server["apps/backend (Fastify)"]
+        API[Routes → controllers → services → repositories]
+    end
+    API --> PG[("PostgreSQL")]
+    Shared["packages/shared<br/>Zod schemas + types"] -.-> T
+    Shared -.-> API
 ```
 
-The Website ID identifies the property receiving analytics data.
+## Codebase map
 
-### 3. Shared (`packages/shared`)
+DOEM is a pnpm monorepo: one app and two packages.
 
-This package contains code shared between applications.
+| Path              | Responsibility                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `apps/backend`    | Fastify HTTP API, PostgreSQL access, migrations, tests.                                                                    |
+| `packages/sdk`    | Browser tracker, bundled to a single IIFE (`dist/tracker.js`) with esbuild.                                                |
+| `packages/shared` | Zod schemas and inferred types for API request and response contracts.                                                     |
+| `docs/`           | `architecture.md` (this file's predecessor), `database.md` (full schema reference), `development-notes.md` (progress log). |
 
-Responsibilities:
+### Backend (`apps/backend`)
 
-- Shared TypeScript types.
-- Request and response schemas.
-- Zod validation schemas.
-- Common API contracts.
+Each feature is a module with the same layering: routes → controller → service → repository.
 
-Keeping shared schemas in one location prevents different applications from defining inconsistent versions of the same data structures.
+| Concern                                                                                          | Location                        |
+| ------------------------------------------------------------------------------------------------ | ------------------------------- |
+| App assembly: CORS, env, Postgres plugin, global error handler                                   | `src/app.ts`, `src/server.ts`   |
+| Env validation (`DATABASE_URL`, `TOKEN_SECRET`, `PORT`)                                          | `src/config/env.ts`             |
+| Website registration                                                                             | `src/modules/website/`          |
+| Event ingestion (service orchestrates, helpers filter and build responses, repository holds SQL) | `src/modules/event/`            |
+| Transaction helper                                                                               | `src/utils/with-transaction.ts` |
+| Secret generation and HMAC hashing                                                               | `src/utils/crypto.ts`           |
+| Domain errors rendered as RFC 7807-style JSON                                                    | `src/errors/domain.errors.ts`   |
+| Migrations (`node-pg-migrate`)                                                                   | `migrations/`                   |
+| Tests: unit, integration against a real database, API                                            | `test/`                         |
 
-## Communication Flow
+### SDK (`packages/sdk/src`)
 
-### Website Registration
+| Concern                                                                        | File                              |
+| ------------------------------------------------------------------------------ | --------------------------------- |
+| Entry point: reads `data-website-id`, sets `window.doem` / `window.doemReady`  | `index.ts`, `client.ts`           |
+| Wires together DB, visitor, transport, storage, batcher; builds event payloads | `tracker.ts`                      |
+| Visitor ID (localStorage)                                                      | `visitor.ts`                      |
+| Session ID and 30-minute inactivity rotation (localStorage)                    | `session.ts`                      |
+| IndexedDB schema                                                               | `idb.ts`                          |
+| IndexedDB operations (add event, create batch, acknowledge batch, …)           | `storage.ts`                      |
+| Flush logic: thresholds, timer, worker pool                                    | `batcher.ts`                      |
+| HTTP delivery (`fetch`)                                                        | `transport.ts`                    |
+| Stored record types                                                            | `types.ts`                        |
+| Tests (jsdom + `fake-indexeddb`)                                               | `test/unit/`, `test/integration/` |
 
-1. Website owner submits a website name and domain.
-2. Backend validates the submitted information.
-3. Backend generates a Website ID.
-4. Backend generates a dashboard token and recovery key.
-5. Backend hashes both credentials.
-6. Backend stores the website information and credential hashes in PostgreSQL.
-7. Backend returns the original credentials to the website owner.
+### Shared (`packages/shared/src`)
 
-### Event Tracking and Ingestion
+`schemas/event.ts` (event and batch contracts) and `schemas/website.ts` (registration contracts).
 
-1. SDK initializes using the Website ID.
-2. SDK generates or retrieves the Visitor ID.
-3. SDK generates or retrieves the Session ID.
-4. SDK generates an Event ID and builds the event payload.
-5. SDK sends the event to the backend.
-6. Backend validates the incoming event.
-7. Backend creates or updates the visitor record.
-8. Backend creates or updates the session record.
-9. Backend inserts the event into PostgreSQL.
+## Core flows
 
-## Security Principles
+### Website registration
 
-- Website IDs are public identifiers, not secrets.
-- Dashboard tokens are secret credentials.
-- Recovery keys are separate secret credentials.
-- Dashboard tokens and recovery keys are stored as hashes.
+1. The owner submits `name`, `domain`, and `timezone` (validated as an IANA timezone).
+2. The service generates a dashboard token and a recovery key (32 random bytes each, hex-encoded) and hashes both with HMAC-SHA-256 keyed by `TOKEN_SECRET`.
+3. The repository inserts the website. The Website ID is a UUIDv7 generated by the database default.
+4. The response returns the plaintext token and key. This is the only time they are visible.
+5. A duplicate domain violates `domain_unique_constraint` and is returned as `409 Conflict`.
 
-# Project Limitations
+### SDK initialization
 
-## Anonymity
+1. `index.ts` reads `data-website-id` from its own script element and calls `initialize`. A missing ID rejects `window.doemReady`.
+2. `createTracker` opens IndexedDB (`doem_sdk`), then gets or creates the Visitor ID (`doem:visitor:<websiteId>` in localStorage).
+3. It creates the transport, storage, and batcher.
+4. The Session ID is resolved lazily, on every event (see [Sessions](#sessions)).
+5. `window.doem` exposes `track` and `trackPageView`; `window.doemReady` resolves once initialization completes. Callers should await `window.doemReady`.
 
-DOEM is designed to provide website analytics without requiring traditional user accounts or collecting personally identifiable information (PII) from website visitors.
+```html
+<script
+  src="https://cdn.yourdomain.com/tracker.js"
+  data-website-id="CUSTOMER_WEBSITE_ID"
+  defer
+></script>
+```
 
-However, anonymity introduces certain limitations in visitor identification, analytics capabilities, and website management.
+Nothing calls `trackPageView` automatically. The host page must call it.
 
-### 1. Visitor Identification
+### Event tracking and ingestion
 
-DOEM uses anonymous identifiers to recognize returning visitors and associate their activities across sessions.
+1. The site calls `track(eventName, properties)`.
+2. The tracker builds the payload: new Event ID, Website ID, Visitor ID, current Session ID, name, properties, `location.href`, `document.title`, `document.referrer`, and `Date.now()`.
+3. The batcher persists the event to IndexedDB with `batchId = null` (_pending_), then evaluates whether to flush.
+4. A flush groups pending events into batches of at most 10, persists each batch, and sends them through a pool of 3 workers. See [SDK delivery pipeline](#sdk-delivery-pipeline).
+5. The transport posts `{ events: [...] }` to `/api/v1/events`.
+6. The backend validates the body against `trackEventBatchSchema`, runs [ingestion](#backend-ingestion-algorithm), and replies `202` with one result per event, in input order.
+7. The SDK applies the results to IndexedDB.
 
-Limitations:
+### Backend ingestion algorithm
 
-- Visitor identification relies on browser-side storage.
-- Clearing browser storage may generate a new Visitor ID.
-- Using a different browser or device results in a different visitor identity.
-- Private browsing sessions may prevent persistent visitor identification.
-- Visitors cannot be reliably identified across multiple devices or browsers.
-- Multiple people sharing the same browser may be treated as one visitor.
+Each request runs in **one database transaction** (`event.service.ts`):
 
-DOEM cannot guarantee that multiple anonymous identifiers belong to the same individual.
+1. **Website check.** One query finds which of the batch's Website IDs exist. Events for unknown websites are rejected with `"Website not found."`.
+2. **In-batch session ownership.** The first event in the batch to claim a session fixes its visitor. Later events using that session with a different visitor are rejected with `"Session does not belong to the specified visitor."`.
+3. **Visitor upsert.** Visitors are inserted, or `last_seen_at` is bumped.
+4. **Session upsert with ownership check.** Sessions are inserted, or `last_activity_at` is bumped, **only if the stored `visitor_id` matches**. Only sessions that were inserted or matched are returned. Events whose session is missing from the result are rejected with the same session-ownership reason.
+5. **Event insert.** Accepted events are inserted with `ON CONFLICT (website_id, event_id) DO NOTHING`.
+6. **Response.** `buildResponse` returns `received`, `accepted`, `rejected`, and a `result` entry per event.
 
-### 2. Website Owner Authentication
+Notes:
 
-DOEM does not implement traditional user authentication or user accounts.
+- A duplicate event (already stored) is **not** a rejection. It is reported as `accepted`, so the SDK can safely delete it after a lost acknowledgement.
+- Visitor and session upserts are sorted by key so concurrent batches take row locks in a consistent order and avoid deadlocks.
+- Any unexpected error rolls back the whole batch and returns `500`. Schema validation failures return `400` for the **whole** batch.
+- All inserts use `UNNEST` arrays, so a batch costs a fixed number of queries.
 
-Website access is managed through generated credentials consisting of a Dashboard Token and Recovery Key.
+### Dashboard read path
 
-Limitations:
+Not implemented on this branch. There are no `GET` endpoints, and nothing verifies the dashboard token or recovery key. Registration only stores their hashes. When this is built, document the endpoints, how the token is presented, and the recovery and rotation flow here.
 
-- There is no email-based account recovery.
-- Website ownership cannot be independently verified through an existing user account.
-- Losing both the Dashboard Token and Recovery Key may result in permanent loss of dashboard access.
-- There is no built-in account management or multi-user access.
-- Website properties are managed independently rather than through centralized user accounts.
+## SDK delivery pipeline
 
-### 3. Cross-Device and Cross-Browser Tracking
+### Storage
 
-Because DOEM does not use authenticated visitor identities, it cannot reliably associate activities across different devices and browsers.
+IndexedDB database `doem_sdk` (version 1) has two object stores:
 
-For example, a visitor accessing the same website through a desktop browser and a mobile browser will be counted as two separate visitors.
+- **`events`**, key `[websiteId, eventId]`. Value: `{ websiteId, eventId, batchId, payload, createdAt }`. `batchId === null` means _pending_.
+- **`batches`**, key `batchId`. Value: `{ batchId, websiteId, eventIds, status, attemptCount, createdAt, nextAttemptAt }`.
 
-This limits the ability to calculate accurate cross-device visitor statistics.
+`StoredBatch.status` is typed `"pending" | "sending" | "retry"`. Today only `pending` and `sending` are used. `retry`, `attemptCount`, and `nextAttemptAt` are reserved for the unbuilt retry policy.
 
-### 4. Browser Storage Limitations
+Persisting before sending decouples capture from the outcome of any single request and lets events survive page navigation. Visitor and session IDs stay in localStorage because the tracker reads them synchronously when building each event.
 
-DOEM depends on browser-side storage to maintain anonymous visitor and session identifiers.
+### Flush rules
 
-Limitations:
+Constants (batch size 10, timer 5000 ms, 3 workers) are currently inline in `batcher.ts`, and the batch size of 10 is also the schema maximum in `packages/shared`. Read them from the code rather than from this document.
 
-- Browser storage can be cleared manually.
-- Browser privacy settings may restrict storage.
-- Content blockers may prevent the tracking script from executing.
-- Browser restrictions may affect tracking behavior.
-- Visitors using different browsers maintain separate identifiers.
+- `addEvent` flushes immediately when pending events reach the batch size, otherwise arms a one-shot timer.
+- `flush` is guarded by `isFlushing`, so flushes never overlap within one batcher.
+- A flush (1) drains all pending events into persisted batches, (2) loads batches with status `pending`, and (3) lets 3 workers pull from a shared queue.
+- Each worker: load the batch's events → mark `sending` → `transport.send` → `acknowledgeBatch`.
+- When a flush ends, it re-flushes immediately if 10 or more events are pending, otherwise re-arms the timer if any are pending.
 
-These limitations may result in incomplete analytics data.
+### Acknowledgement handling
 
-### 6. No Guaranteed Visitor Identity
+`acknowledgeBatch` runs in a single IndexedDB transaction:
 
-DOEM's anonymous identifiers are pseudonymous identifiers rather than proof of individual identity.
+| Result for an event | SDK action                                     |
+| ------------------- | ---------------------------------------------- |
+| `accepted`          | Delete the event.                              |
+| `rejected`          | Set `batchId = null`, returning it to pending. |
+| (afterwards)        | Delete the batch record.                       |
 
-A Visitor ID identifies a browser-side tracking identity, not necessarily a unique human being.
+## Data model
 
-As a result:
+Full column-level reference: [`docs/database.md`](./database.md). Summary:
 
-- Visitor counts represent tracked anonymous identities.
-- Returning visitor statistics may be affected by cleared storage.
-- Session counts represent recorded browsing sessions.
-- Analytics data may not perfectly represent actual individual visitors.
+```mermaid
+erDiagram
+    websites ||--o{ visitors : "website_id"
+    visitors ||--o{ sessions : "(website_id, visitor_id)"
+    sessions ||--o{ events : "(website_id, session_id)"
+    websites {
+        uuid id PK
+        varchar domain UK
+        text dashboard_token_hash
+        text recovery_key_hash
+    }
+    visitors {
+        uuid website_id PK
+        uuid visitor_id PK
+    }
+    sessions {
+        uuid website_id PK
+        uuid session_id PK
+        uuid visitor_id FK
+    }
+    events {
+        uuid website_id PK
+        uuid event_id PK
+        uuid session_id FK
+        jsonb properties
+        timestamptz occurred_at
+        timestamptz received_at
+    }
+```
 
-### 7. Website Access and Credential Management
+- SDK-generated IDs are only unique **per website**, so every child table carries `website_id` and uses composite primary and foreign keys.
+- Foreign keys are composite, so a session cannot point at a visitor of another website, and an event cannot point at a session of another website.
+- Deleting a website cascades to its visitors, sessions, and events.
+- `occurred_at` is the client timestamp. `received_at` is server time.
 
-Since DOEM does not use traditional user accounts, website access depends on the credentials generated during registration.
+### Sessions
 
-Limitations:
+- Stored in localStorage as `doem:session:<websiteId>` = `{ sessionId, lastActivity }`.
+- Resolved on every `track` call. A new Session ID is generated if none exists or more than 30 minutes have passed since `lastActivity`. Each call refreshes `lastActivity`.
+- The backend does not decide when sessions start or end. It stores what the SDK sends and enforces only that a session belongs to one visitor.
 
-- Credentials must be stored securely by the website owner.
-- There is no centralized identity management.
-- There is no built-in password reset mechanism.
-- Credential recovery depends on possession of the Recovery Key.
-- Credential compromise may allow unauthorized dashboard access until credentials are rotated.
+## Invariants
 
-## Summary
+- **Events are persisted locally before any network call.** Nothing is sent that is not already in IndexedDB.
+- **Identity is always `(website_id, id)`.** Never look up a visitor, session, or event by ID alone.
+- **Ingestion is idempotent on `(website_id, event_id)`.** Resending a batch never creates duplicates, and already-stored events are reported as accepted. This is what makes "delete on accepted, retry on failure" safe.
+- **A session belongs to exactly one visitor.** Enforced twice: within the batch and against the database (the conditional upsert).
+- **A batch is atomic.** It either commits fully (with per-event rejections recorded in the response only) or rolls back.
+- **Lock order is stable.** Visitor and session upserts are sorted by key.
+- **Contracts come from `packages/shared`.** The SDK's batch size must not exceed the schema's `max(10)`.
+- **Credentials are never stored in plaintext.** They are stored as HMAC-SHA-256 keyed by `TOKEN_SECRET`. Changing `TOKEN_SECRET` invalidates every stored hash.
 
-DOEM prioritizes anonymous website analytics over individual visitor identification and traditional account management.
+## Security
 
-Its anonymous architecture provides the following trade-offs:
+- The **Website ID is public** and identifies a property. It is not a secret.
+- The **dashboard token** and **recovery key** are independent secrets, stored only as hashes.
+- Visitor and session IDs are pseudonymous, not verified identities.
+- Ingestion checks that the website exists and that sessions belong to the claimed visitor.
 
-- Visitor tracking is limited to browser-side anonymous identities.
-- Cross-device and cross-browser identification is not supported.
-- Visitor statistics may be affected by browser storage restrictions.
-- Website owners manage access through generated credentials.
-- Traditional account recovery and multi-user management are not available.
-- Analytics data represents observed browser activity rather than verified individual identities.
+## Known gaps
 
-These limitations are intentional consequences of DOEM's current design and scope.
+Product-level limitations of the anonymous design (visitor identity, cross-device tracking, credential recovery) are listed in [LIMITATIONS.md](./LIMITATIONS.md).
+
+- **No cross-tab coordination.** Each tab runs its own batcher over the same IndexedDB. Two tabs can send the same events. This is safe because ingestion is idempotent, but wasteful.
