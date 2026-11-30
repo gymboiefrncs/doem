@@ -1,10 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import {
-  trackEventSchema,
-  trackEventResponseSchema,
-  trackEventBatchSchema,
-  trackEventBatchResponseSchema
-} from "@doem/shared";
+import { trackEventEnvelopeSchema, trackEventBatchResponseSchema } from "@doem/shared";
 import { eventService } from "./event.service.js";
 import { eventController } from "./event.controller.js";
 import { eventRepository } from "./event.repository.js";
@@ -25,7 +20,7 @@ export const eventRoutes: FastifyPluginAsync = async (fastify) => {
     "/events",
     {
       schema: {
-        body: trackEventBatchSchema,
+        body: trackEventEnvelopeSchema,
         response: {
           202: trackEventBatchResponseSchema
         }

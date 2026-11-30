@@ -1,23 +1,53 @@
-import { TrackEventBatchInput, TrackEventBatchResponse } from "@doem/shared";
+import {
+  describeRejection,
+  trackEventSchema,
+  type RejectionCode,
+  type TrackEventBatchResponse,
+  type TrackEventEnvelopeInput,
+  type TrackEventInput
+} from "@doem/shared";
 import { eventKey, SessionRow, VisitorRow } from "./event.repository.js";
 
-type IndexedEvents = { event: TrackEventBatchInput["events"][number]; index: number };
+export type Rejections = Map<number, RejectionCode>;
+type IndexedEvents = { event: TrackEventInput; index: number };
 type ValidEventSessions = { validEvents: IndexedEvents[]; sessions: Map<string, SessionRow> };
+
+/**
+ * Validates each event on its own, so one malformed event does not fail the batch.
+ * Indexes refer to positions in the original request.
+ */
+export const filterByValidation = (
+  rawEvents: TrackEventEnvelopeInput["events"],
+  rejections: Rejections
+): IndexedEvents[] => {
+  const valid: IndexedEvents[] = [];
+
+  rawEvents.forEach((raw, index) => {
+    const parsed = trackEventSchema.safeParse(raw);
+    if (parsed.success) {
+      valid.push({ event: parsed.data, index });
+    } else {
+      rejections.set(index, "INVALID_EVENT");
+    }
+  });
+
+  return valid;
+};
 
 export const filterByWebsite = (
   items: IndexedEvents[],
   existing: Set<string>,
-  rejections: Map<number, string>
+  rejections: Rejections
 ): IndexedEvents[] =>
   items.filter(({ event, index }) => {
     if (existing.has(event.websiteId)) return true;
-    rejections.set(index, "Website not found.");
+    rejections.set(index, "WEBSITE_NOT_FOUND");
     return false;
   });
 
 export const filterBySessionOwnership = (
   items: IndexedEvents[],
-  rejections: Map<number, string>
+  rejections: Rejections
 ): ValidEventSessions => {
   const sessions = new Map<string, SessionRow>();
   const validEvents: IndexedEvents[] = [];
@@ -28,7 +58,7 @@ export const filterBySessionOwnership = (
     const existingSession = sessions.get(key);
 
     if (existingSession && existingSession.visitorId !== event.visitorId) {
-      rejections.set(index, "Session does not belong to the specified visitor.");
+      rejections.set(index, "SESSION_VISITOR_MISMATCH");
       continue;
     }
 
@@ -62,24 +92,24 @@ export const collectVisitors = (items: IndexedEvents[]): Map<string, VisitorRow>
 export const filterByValidatedSessions = (
   items: IndexedEvents[],
   validSessions: Set<string>,
-  rejections: Map<number, string>
+  rejections: Rejections
 ): IndexedEvents[] =>
   items.filter(({ event, index }) => {
     const key = eventKey(event.websiteId, event.sessionId);
     if (validSessions.has(key)) return true;
-    rejections.set(index, "Session does not belong to the specified visitor.");
+    rejections.set(index, "SESSION_VISITOR_MISMATCH");
     return false;
   });
 
 export const buildResponse = (
-  events: TrackEventBatchInput["events"],
-  rejections: Map<number, string>
+  events: TrackEventEnvelopeInput["events"],
+  rejections: Rejections
 ): TrackEventBatchResponse => {
   const result = events.map((event, index) => {
-    const rejectionReason = rejections.get(index);
+    const rejectionCode = rejections.get(index);
 
-    return rejectionReason
-      ? { eventId: event.eventId, status: "rejected" as const, reason: rejectionReason }
+    return rejectionCode
+      ? { eventId: event.eventId, status: "rejected" as const, ...describeRejection(rejectionCode) }
       : { eventId: event.eventId, status: "accepted" as const };
   });
 
