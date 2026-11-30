@@ -1,5 +1,5 @@
 import type { PostgresDb } from "@fastify/postgres";
-import { type TrackEventBatchInput, type TrackEventBatchResponse } from "@doem/shared";
+import type { TrackEventBatchResponse, TrackEventEnvelopeInput } from "@doem/shared";
 import { eventKey, eventRepository, SessionRow, VisitorRow } from "./event.repository.js";
 import { TransactionManager } from "../../utils/with-transaction.js";
 import {
@@ -7,27 +7,28 @@ import {
   collectVisitors,
   filterBySessionOwnership,
   filterByValidatedSessions,
-  filterByWebsite
+  filterByValidation,
+  filterByWebsite,
+  type Rejections
 } from "./event.helper.js";
 
 type EventRepository = ReturnType<typeof eventRepository>;
 
 export const eventService = (txManager: TransactionManager, repo: EventRepository) => {
   return {
-    async trackBatch(data: TrackEventBatchInput): Promise<TrackEventBatchResponse> {
+    async trackBatch(data: TrackEventEnvelopeInput): Promise<TrackEventBatchResponse> {
       const { events } = data;
-      const rejections = new Map<number, string>();
+      const rejections: Rejections = new Map();
+
+      // validate each event on its own, so a malformed event never fails the whole batch
+      const validatedEvents = filterByValidation(events, rejections);
 
       await txManager.run(async (client) => {
-        const indexedEvents = events.map((event, index) => ({
-          event,
-          index
-        }));
-        const websiteIds = [...new Set(events.map((event) => event.websiteId))];
+        const websiteIds = [...new Set(validatedEvents.map(({ event }) => event.websiteId))];
 
         const existingWebsites = await repo.findExistingWebsites(client, websiteIds);
 
-        const validWebsiteEvents = filterByWebsite(indexedEvents, existingWebsites, rejections);
+        const validWebsiteEvents = filterByWebsite(validatedEvents, existingWebsites, rejections);
 
         // validate session within the incoming batch
         const { validEvents: validSessionEvents, sessions } = filterBySessionOwnership(

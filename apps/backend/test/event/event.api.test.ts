@@ -125,7 +125,13 @@ describe(`POST ${EVENTS_ENDPOINT}`, () => {
         accepted: 1,
         rejected: 1,
         result: [
-          { eventId: orphan.eventId, status: "rejected", reason: "Website not found." },
+          {
+            eventId: orphan.eventId,
+            status: "rejected",
+            code: "WEBSITE_NOT_FOUND",
+            retryable: false,
+            reason: "Website not found."
+          },
           { eventId: good.eventId, status: "accepted" }
         ]
       });
@@ -150,6 +156,8 @@ describe(`POST ${EVENTS_ENDPOINT}`, () => {
           {
             eventId: hijack.eventId,
             status: "rejected",
+            code: "SESSION_VISITOR_MISMATCH",
+            retryable: false,
             reason: "Session does not belong to the specified visitor."
           },
           { eventId: good.eventId, status: "accepted" }
@@ -169,6 +177,8 @@ describe(`POST ${EVENTS_ENDPOINT}`, () => {
       expect(response.json().result[1]).toEqual({
         eventId: hijack.eventId,
         status: "rejected",
+        code: "SESSION_VISITOR_MISMATCH",
+        retryable: false,
         reason: "Session does not belong to the specified visitor."
       });
     });
@@ -184,65 +194,114 @@ describe(`POST ${EVENTS_ENDPOINT}`, () => {
     });
   });
 
-  describe("400: invalid input", () => {
-    it("rejects an invalid event and reports each field with its index", async () => {
-      const response = await trackBatch([
-        {
-          eventId: "not-a-uuid",
-          websiteId: "not-a-uuid",
-          visitorId: "not-a-uuid",
-          sessionId: "not-a-uuid",
-          eventName: "",
-          url: "not-a-url",
-          timestamp: -1
-        }
-      ]);
+  describe("202: invalid events", () => {
+    it("rejects an invalid event with INVALID_EVENT instead of failing the request", async () => {
+      const invalid = {
+        eventId: randomUUID(),
+        websiteId: "not-a-uuid",
+        visitorId: "not-a-uuid",
+        sessionId: "not-a-uuid",
+        eventName: "",
+        url: "not-a-url",
+        timestamp: -1
+      };
 
-      expect(response.statusCode).toBe(400);
-      expect(response.json()).toMatchObject({
-        title: "Bad Request",
-        detail: "Validation failed",
-        validationErrors: expect.arrayContaining([
-          expect.objectContaining({ path: "/events/0/eventId" }),
-          expect.objectContaining({ path: "/events/0/websiteId" }),
-          expect.objectContaining({ path: "/events/0/visitorId" }),
-          expect.objectContaining({ path: "/events/0/sessionId" }),
-          expect.objectContaining({
-            path: "/events/0/eventName",
-            message: "Event name is required"
-          }),
-          expect.objectContaining({ path: "/events/0/url" }),
-          expect.objectContaining({ path: "/events/0/timestamp" })
-        ])
+      const response = await trackBatch([invalid]);
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({
+        received: 1,
+        accepted: 0,
+        rejected: 1,
+        result: [
+          {
+            eventId: invalid.eventId,
+            status: "rejected",
+            code: "INVALID_EVENT",
+            retryable: false,
+            reason: "Event failed validation."
+          }
+        ]
       });
+      expect(await countEvents()).toBe(0);
     });
 
-    it.each(["eventId", "websiteId", "visitorId", "sessionId", "eventName", "url", "timestamp"])(
-      "rejects an event missing %s",
+    it.each(["websiteId", "visitorId", "sessionId", "eventName", "url", "timestamp"])(
+      "rejects an event missing %s with INVALID_EVENT",
       async (field) => {
         const event: Record<string, unknown> = { ...ev() };
         delete event[field];
 
         const response = await trackBatch([event]);
 
-        expect(response.statusCode).toBe(400);
+        expect(response.statusCode).toBe(202);
+        expect(response.json().result[0]).toMatchObject({
+          eventId: event.eventId,
+          status: "rejected",
+          code: "INVALID_EVENT",
+          retryable: false
+        });
+        expect(await countEvents()).toBe(0);
       }
     );
 
-    it("rejects a non-integer timestamp", async () => {
-      const response = await trackBatch([ev({ timestamp: 1.5 })]);
+    it("rejects a non-integer timestamp with INVALID_EVENT", async () => {
+      const event = ev({ timestamp: 1.5 });
 
-      expect(response.statusCode).toBe(400);
+      const response = await trackBatch([event]);
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json().result[0]).toMatchObject({
+        eventId: event.eventId,
+        status: "rejected",
+        code: "INVALID_EVENT"
+      });
     });
 
-    it("rejects the whole batch and stores nothing when one event is invalid", async () => {
-      const response = await trackBatch([ev(), ev({ eventName: "" }), ev()]);
+    it("rejects only the invalid event and stores the rest of the batch", async () => {
+      const first = ev();
+      const invalid = ev({ eventName: "" });
+      const last = ev();
+
+      const response = await trackBatch([first, invalid, last]);
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toMatchObject({ received: 3, accepted: 2, rejected: 1 });
+      expect(response.json().result.map((r: { status: string }) => r.status)).toEqual([
+        "accepted",
+        "rejected",
+        "accepted"
+      ]);
+      expect(response.json().result[1]).toMatchObject({
+        eventId: invalid.eventId,
+        code: "INVALID_EVENT"
+      });
+      expect(await countEvents()).toBe(2);
+    });
+  });
+
+  describe("400: invalid request", () => {
+    it("rejects an event without a valid eventId and reports its index", async () => {
+      const response = await trackBatch([ev(), { ...ev(), eventId: "not-a-uuid" }]);
 
       expect(response.statusCode).toBe(400);
-      expect(response.json().validationErrors).toEqual(
-        expect.arrayContaining([expect.objectContaining({ path: "/events/1/eventName" })])
-      );
+      expect(response.json()).toMatchObject({
+        title: "Bad Request",
+        detail: "Validation failed",
+        validationErrors: expect.arrayContaining([
+          expect.objectContaining({ path: "/events/1/eventId" })
+        ])
+      });
       expect(await countEvents()).toBe(0);
+    });
+
+    it("rejects an event missing eventId", async () => {
+      const event: Record<string, unknown> = { ...ev() };
+      delete event.eventId;
+
+      const response = await trackBatch([event]);
+
+      expect(response.statusCode).toBe(400);
     });
 
     it("rejects an empty events array", async () => {

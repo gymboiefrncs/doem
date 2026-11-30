@@ -352,7 +352,13 @@ describe("eventService.track (service + real database)", () => {
 
         expect(result).toMatchObject({ received: 2, accepted: 1, rejected: 1 });
         expect(result.result).toEqual([
-          { eventId: orphan.eventId, status: "rejected", reason: "Website not found." },
+          {
+            eventId: orphan.eventId,
+            status: "rejected",
+            code: "WEBSITE_NOT_FOUND",
+            retryable: false,
+            reason: "Website not found."
+          },
           { eventId: good.eventId, status: "accepted" }
         ]);
         expect(await count("events")).toBe(1);
@@ -374,6 +380,8 @@ describe("eventService.track (service + real database)", () => {
         expect(result.result[2]).toEqual({
           eventId: hijack.eventId,
           status: "rejected",
+          code: "SESSION_VISITOR_MISMATCH",
+          retryable: false,
           reason: "Session does not belong to the specified visitor."
         });
 
@@ -421,6 +429,8 @@ describe("eventService.track (service + real database)", () => {
           {
             eventId: hijack.eventId,
             status: "rejected",
+            code: "SESSION_VISITOR_MISMATCH",
+            retryable: false,
             reason: "Session does not belong to the specified visitor."
           },
           { eventId: good.eventId, status: "accepted" }
@@ -471,6 +481,14 @@ describe("eventService.track (service + real database)", () => {
           "Session does not belong to the specified visitor.",
           null,
           "Session does not belong to the specified visitor.",
+          null
+        ]);
+        const codes = result.result.map((r) => (r.status === "rejected" ? r.code : null));
+        expect(codes).toEqual([
+          "WEBSITE_NOT_FOUND",
+          "SESSION_VISITOR_MISMATCH",
+          null,
+          "SESSION_VISITOR_MISMATCH",
           null
         ]);
         // original + good1 + good2
