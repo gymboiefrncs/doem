@@ -5,6 +5,7 @@ import { createBatcher } from "../../src/batcher";
 import { TrackEvent } from "../../src/tracker";
 import { openDatabase } from "../../src/idb";
 import { createTransport } from "../../src/transport";
+import type { StoredEvent } from "../../src/types";
 
 const API_URL = "http://localhost:3000/api/v1";
 const DB_NAME = "doem_sdk";
@@ -44,6 +45,61 @@ const jsonResponse = (body: unknown) =>
     json: async () => body
   }) as Response;
 
+const errorResponse = (status: number) =>
+  ({
+    ok: false,
+    status,
+    text: async () => `error ${status}`
+  }) as Response;
+
+type ResultOverride = (event: TrackEvent) => Record<string, unknown> | null;
+
+/** Responds 202-style, letting a test decide per event whether it is accepted or rejected. */
+const respondWith = (override: ResultOverride) => async (_url: unknown, init?: RequestInit) => {
+  const events = JSON.parse(init?.body as string).events as TrackEvent[];
+  const result = events.map(
+    (event) => override(event) ?? { eventId: event.eventId, status: "accepted" }
+  );
+  const rejected = result.filter((r) => r.status === "rejected").length;
+
+  return jsonResponse({
+    received: events.length,
+    accepted: events.length - rejected,
+    rejected,
+    result
+  });
+};
+
+const rejection = (eventId: string, extra: Record<string, unknown> = {}) => ({
+  eventId,
+  status: "rejected",
+  code: "WEBSITE_NOT_FOUND",
+  retryable: false,
+  reason: "Website not found.",
+  ...extra
+});
+
+/** Every event row left in IndexedDB, whatever its state. */
+const storedEvents = () =>
+  new Promise<StoredEvent[]>((resolve, reject) => {
+    const request = db.transaction("events", "readonly").objectStore("events").getAll();
+    request.onsuccess = () => resolve(request.result as StoredEvent[]);
+    request.onerror = () => reject(request.error);
+  });
+
+/**
+ * Moves the fake clock forward in small steps until `done` is true. IndexedDB work finishes on
+ * real macrotasks, so each step also yields to the real event loop before checking again.
+ */
+const advanceClockUntil = async (done: () => Promise<boolean>, stepMs = 1000, maxSteps = 60) => {
+  for (let step = 0; step < maxSteps; step++) {
+    if (await done()) return;
+    await vi.advanceTimersByTimeAsync(stepMs);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  throw new Error("condition not reached while advancing the fake clock");
+};
+
 const deleteDatabase = () =>
   new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase(DB_NAME);
@@ -72,6 +128,12 @@ describe("Batcher Integration", () => {
   });
 
   afterEach(async () => {
+    // let a flush that a timer started finish its IndexedDB work before the database is closed,
+    // while a fake clock (if any) is still installed so it cannot arm a real timer
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -119,37 +181,163 @@ describe("Batcher Integration", () => {
     expect(body.events).toHaveLength(1);
   });
 
-  it("deletes accepted events and requeues rejected events", async () => {
-    fetchMock.mockImplementation(async (_url, init) => {
-      const body = JSON.parse((init as RequestInit).body as string);
-      const events = body.events as TrackEvent[];
+  describe("rejected events", () => {
+    const fillBatch = async () => {
+      for (let i = 1; i <= 10; i++) {
+        await batcher.addEvent(makeEvent(i));
+      }
+    };
 
-      return jsonResponse({
-        received: events.length,
-        accepted: events.length - 1,
-        rejected: 1,
-        result: events.map((event, index) =>
-          event.eventId === "event-2"
-            ? { eventId: event.eventId, status: "rejected", reason: "invalid event" }
-            : { eventId: event.eventId, status: "accepted" }
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+
+    it("deletes accepted events and drops events rejected as not retryable", async () => {
+      fetchMock.mockImplementation(
+        respondWith((event) =>
+          event.eventId === "event-2" ? rejection(event.eventId, { retryable: false }) : null
         )
+      );
+
+      await fillBatch();
+
+      expect(await storage.getPendingEvents()).toHaveLength(0);
+      expect(await storage.getEarliestRetryAt()).toBeNull();
+      expect(await storage.getPendingBatches()).toHaveLength(0);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("event-2"));
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("WEBSITE_NOT_FOUND"));
+    });
+
+    it("does not resend an event that was rejected as not retryable", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      fetchMock.mockImplementation(respondWith((event) => rejection(event.eventId)));
+
+      await fillBatch();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("requeues a retryable rejection with a future retry time", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      fetchMock.mockImplementation(
+        respondWith((event) =>
+          event.eventId === "event-2"
+            ? rejection(event.eventId, { code: "WEBSITE_NOT_FOUND", retryable: true })
+            : null
+        )
+      );
+
+      await fillBatch();
+
+      // not due yet, so it is not offered for batching
+      expect(await storage.getPendingEvents()).toHaveLength(0);
+
+      const retryAt = await storage.getEarliestRetryAt();
+      expect(retryAt).not.toBeNull();
+      expect(retryAt! - Date.now()).toBeGreaterThan(0);
+
+      const [stored] = await storedEvents();
+      expect(await storedEvents()).toHaveLength(1);
+      expect(stored.eventId).toBe("event-2");
+      expect(stored.batchId).toBeNull();
+      expect(stored.attemptCount).toBe(1);
+    });
+
+    it("resends a retryable rejection once its retry time has passed", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      let calls = 0;
+      fetchMock.mockImplementation(
+        respondWith((event) =>
+          event.eventId === "event-2" && calls++ === 0
+            ? rejection(event.eventId, { retryable: true })
+            : null
+        )
+      );
+
+      await fillBatch();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // first backoff is 5s +-20%, so 6s always covers it
+      await vi.advanceTimersByTimeAsync(6000);
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      const body = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string);
+      expect(body.events.map((e: TrackEvent) => e.eventId)).toEqual(["event-2"]);
+
+      await vi.waitFor(async () => {
+        expect(await storage.getPendingEvents()).toHaveLength(0);
+        expect(await storage.getEarliestRetryAt()).toBeNull();
       });
     });
 
-    await batcher.addEvent(makeEvent(1));
-    await batcher.addEvent(makeEvent(2));
+    it("drops an event after it has been rejected as retryable too many times", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      fetchMock.mockImplementation(
+        respondWith((event) =>
+          event.eventId === "event-2" ? rejection(event.eventId, { retryable: true }) : null
+        )
+      );
 
-    for (let i = 3; i <= 10; i++) {
-      await batcher.addEvent(makeEvent(i));
-    }
+      await fillBatch();
 
-    const pendingEvents = await storage.getPendingEvents();
+      // sends: the full batch, then two retries of event-2 alone
+      await advanceClockUntil(async () => (await storedEvents()).length === 0);
 
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0].eventId).toBe("event-2");
-    expect(pendingEvents[0].batchId).toBeNull();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
 
-    expect(await storage.getPendingBatches()).toHaveLength(0);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("retry limit reached"));
+    });
+
+    it("treats a rejection without a retryable flag as retryable", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      fetchMock.mockImplementation(
+        respondWith((event) =>
+          event.eventId === "event-2"
+            ? { eventId: event.eventId, status: "rejected", reason: "from an older backend" }
+            : null
+        )
+      );
+
+      await fillBatch();
+
+      expect(await storage.getEarliestRetryAt()).not.toBeNull();
+      expect(await storedEvents()).toHaveLength(1);
+    });
+  });
+
+  describe("failed requests", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    it.each([400, 401, 404, 413])("drops the whole batch on a %i response", async (status) => {
+      fetchMock.mockImplementation(async () => errorResponse(status));
+
+      for (let i = 0; i < 10; i++) {
+        await batcher.addEvent(makeEvent(i));
+      }
+
+      expect(await storage.getPendingBatches()).toHaveLength(0);
+      expect(await storage.getPendingEvents()).toHaveLength(0);
+      expect(await storedEvents()).toHaveLength(0);
+    });
+
+    it.each([408, 429, 500, 503])("keeps the batch on a %i response", async (status) => {
+      fetchMock.mockImplementation(async () => errorResponse(status));
+
+      for (let i = 0; i < 10; i++) {
+        await batcher.addEvent(makeEvent(i));
+      }
+
+      const batches = await storage.getPendingBatches();
+      expect(batches).toHaveLength(1);
+      expect(await storage.getBatchEvents(batches[0].batchId)).toHaveLength(10);
+    });
   });
 
   it("keeps a batch pending when the network request fails", async () => {

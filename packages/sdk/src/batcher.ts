@@ -1,6 +1,23 @@
 import type { createStorage } from "./storage";
 import type { TrackEvent } from "./tracker";
-import type { createTransport } from "./transport";
+import { TransportError, type createTransport } from "./transport";
+import type { DroppedEvent } from "./types";
+
+const BATCH_SIZE = 10;
+const FLUSH_INTERVAL_MS = 5000;
+const WORKER_COUNT = 3;
+
+const logDropped = (dropped: DroppedEvent[]) => {
+  for (const event of dropped) {
+    const why =
+      event.cause === "attempts_exhausted" ? "retry limit reached" : "rejected, not retryable";
+    console.warn(
+      `[DOEM] Dropped event ${event.eventId} (${why}): ${event.code ?? "UNKNOWN"}${
+        event.reason ? ` - ${event.reason}` : ""
+      }`
+    );
+  }
+};
 
 export const createBatcher = (
   storage: ReturnType<typeof createStorage>,
@@ -8,6 +25,30 @@ export const createBatcher = (
 ) => {
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let isFlushing = false;
+
+  /**
+   * Arms the flush timer for whichever comes first: the regular interval (when events are
+   * ready now) or the earliest retry time of a rejected event.
+   */
+  const scheduleFlush = async (hasReadyEvents: boolean) => {
+    if (flushTimer) return;
+
+    const earliestRetryAt = await storage.getEarliestRetryAt();
+
+    // another caller may have armed the timer while we were waiting on storage
+    if (flushTimer) return;
+
+    let delay: number | null = hasReadyEvents ? FLUSH_INTERVAL_MS : null;
+    if (earliestRetryAt !== null) {
+      const untilRetry = Math.max(0, earliestRetryAt - Date.now());
+      delay = delay === null ? untilRetry : Math.min(delay, untilRetry);
+    }
+
+    if (delay !== null) {
+      flushTimer = setTimeout(flush, delay);
+    }
+  };
+
   const flush = async () => {
     if (flushTimer) {
       clearTimeout(flushTimer);
@@ -21,7 +62,7 @@ export const createBatcher = (
       let pendingEvents = await storage.getPendingEvents();
 
       while (pendingEvents.length > 0) {
-        const eventsToBatch = pendingEvents.slice(0, 10);
+        const eventsToBatch = pendingEvents.slice(0, BATCH_SIZE);
         await storage.createBatch(eventsToBatch);
         pendingEvents = await storage.getPendingEvents();
       }
@@ -44,8 +85,20 @@ export const createBatcher = (
 
             const res = await transport.send(events.map((event) => event.payload));
 
-            await storage.acknowledgeBatch(batch.batchId, res.result);
+            const summary = await storage.acknowledgeBatch(batch.batchId, res.result);
+            logDropped(summary.dropped);
           } catch (error) {
+            // the request itself is wrong (400, 404, ...): resending cannot help, so drop it
+            if (error instanceof TransportError && error.isPermanent) {
+              console.warn(`[DOEM] Dropping batch, the server refused it: ${error.message}`);
+              try {
+                await storage.dropBatch(batch.batchId);
+                continue;
+              } catch {
+                console.log("Failed to drop batch after a permanent failure");
+              }
+            }
+
             console.error("Failed to send batch:", error);
             // if failed, implement retry later. this handling is temporary
             try {
@@ -56,26 +109,26 @@ export const createBatcher = (
           }
         }
       };
-      const workers = Array.from({ length: 3 }, worker);
+      const workers = Array.from({ length: WORKER_COUNT }, worker);
       await Promise.allSettled(workers);
     } finally {
       isFlushing = false;
 
       const remaining = await storage.getPendingEvents();
-      if (remaining.length >= 10) {
+      if (remaining.length >= BATCH_SIZE) {
         await flush();
-      } else if (remaining.length > 0 && !flushTimer) {
-        flushTimer = setTimeout(flush, 5000);
+      } else {
+        await scheduleFlush(remaining.length > 0);
       }
     }
   };
   const addEvent = async (event: TrackEvent) => {
     await storage.addEvent(event);
     const pendingEvents = await storage.getPendingEvents();
-    if (pendingEvents.length >= 10 && !isFlushing) {
+    if (pendingEvents.length >= BATCH_SIZE && !isFlushing) {
       await flush();
     } else if (!flushTimer && !isFlushing) {
-      flushTimer = setTimeout(flush, 5000);
+      flushTimer = setTimeout(flush, FLUSH_INTERVAL_MS);
     }
   };
 

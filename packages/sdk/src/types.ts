@@ -1,3 +1,4 @@
+import type { TrackEventBatchResponse } from "../../shared/src/index";
 import type { TrackEvent } from "./tracker";
 
 export interface StoredEvent {
@@ -6,6 +7,10 @@ export interface StoredEvent {
   batchId: string | null;
   payload: TrackEvent;
   createdAt: number;
+  /** Times the backend has rejected this event as retryable. Missing on events stored before retries existed. */
+  attemptCount?: number;
+  /** Do not send before this time (ms since epoch). Missing or null means due now. */
+  nextAttemptAt?: number | null;
 }
 
 export interface StoredBatch {
@@ -18,14 +23,17 @@ export interface StoredBatch {
   nextAttemptAt: number | null;
 }
 
-export type result =
-  | {
-      eventId: string;
-      status: "rejected";
-      reason: string;
-    }
-  | {
-      eventId: string;
-      status: "accepted";
-      reason?: undefined;
-    };
+export type result = TrackEventBatchResponse["result"][number];
+
+export interface DroppedEvent {
+  eventId: string;
+  cause: "non_retryable" | "attempts_exhausted";
+  code?: string;
+  reason?: string;
+}
+
+export interface AcknowledgeSummary {
+  dropped: DroppedEvent[];
+  /** Events returned to pending with a retry time. */
+  retried: number;
+}

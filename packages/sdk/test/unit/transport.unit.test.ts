@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TrackEvent } from "../../src/tracker";
-import { createTransport } from "../../src/transport";
+import { createTransport, TransportError } from "../../src/transport";
 
 const apiUrl = "http://localhost:3000/api/v1";
 
@@ -76,5 +76,41 @@ describe("createTransport", () => {
     const transport = createTransport({ apiUrl });
 
     await expect(transport.send([event])).rejects.toThrow("fetch failed");
+  });
+
+  it.each([
+    [400, true],
+    [401, true],
+    [403, true],
+    [404, true],
+    [413, true],
+    [422, true],
+    [408, false],
+    [429, false],
+    [500, false],
+    [502, false],
+    [503, false]
+  ])("marks a %i response as permanent: %s", async (status, isPermanent) => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status,
+      text: vi.fn().mockResolvedValue("nope")
+    });
+
+    const transport = createTransport({ apiUrl });
+    const error = await transport.send([event]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TransportError);
+    expect((error as TransportError).status).toBe(status);
+    expect((error as TransportError).isPermanent).toBe(isPermanent);
+  });
+
+  it("does not throw a TransportError for a network failure", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+
+    const transport = createTransport({ apiUrl });
+    const error = await transport.send([event]).catch((e: unknown) => e);
+
+    expect(error).not.toBeInstanceOf(TransportError);
   });
 });

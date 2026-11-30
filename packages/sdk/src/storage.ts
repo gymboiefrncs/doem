@@ -1,5 +1,6 @@
+import { getRetryDelay, MAX_REJECTION_ATTEMPTS } from "./retry";
 import type { TrackEvent } from "./tracker";
-import type { result, StoredBatch, StoredEvent } from "./types";
+import type { AcknowledgeSummary, DroppedEvent, result, StoredBatch, StoredEvent } from "./types";
 
 export const createStorage = (db: IDBDatabase) => {
   const addEvent = (event: TrackEvent): Promise<void> => {
@@ -11,7 +12,9 @@ export const createStorage = (db: IDBDatabase) => {
         eventId: event.eventId,
         batchId: null,
         payload: event,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        attemptCount: 0,
+        nextAttemptAt: null
       };
 
       store.add(storedEvent);
@@ -68,11 +71,12 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
-  const getPendingEvents = (): Promise<StoredEvent[]> => {
+  /** Every event that is not part of a batch, including ones waiting for a retry time. */
+  const getUnbatchedEvents = (): Promise<StoredEvent[]> => {
     return new Promise((resolve, reject) => {
       const tx = db.transaction("events", "readonly");
       const eventStore = tx.objectStore("events");
-      const pendingEvents: StoredEvent[] = [];
+      const unbatchedEvents: StoredEvent[] = [];
 
       const request = eventStore.openCursor();
 
@@ -84,7 +88,7 @@ export const createStorage = (db: IDBDatabase) => {
 
         const event = cursor.value as StoredEvent;
         if (event.batchId === null) {
-          pendingEvents.push(event);
+          unbatchedEvents.push(event);
         }
         cursor.continue();
       };
@@ -94,7 +98,7 @@ export const createStorage = (db: IDBDatabase) => {
       };
 
       tx.oncomplete = () => {
-        resolve(pendingEvents);
+        resolve(unbatchedEvents);
       };
 
       tx.onerror = () => {
@@ -105,6 +109,28 @@ export const createStorage = (db: IDBDatabase) => {
         reject(tx.error);
       };
     });
+  };
+
+  /** Events ready to be batched: not in a batch, and past their retry time (if any). */
+  const getPendingEvents = async (): Promise<StoredEvent[]> => {
+    const now = Date.now();
+    const unbatched = await getUnbatchedEvents();
+    return unbatched.filter((event) => (event.nextAttemptAt ?? 0) <= now);
+  };
+
+  /** The soonest retry time among events that are still waiting, or null if none are. */
+  const getEarliestRetryAt = async (): Promise<number | null> => {
+    const now = Date.now();
+    const unbatched = await getUnbatchedEvents();
+    let earliest: number | null = null;
+
+    for (const event of unbatched) {
+      const retryAt = event.nextAttemptAt ?? 0;
+      if (retryAt > now && (earliest === null || retryAt < earliest)) {
+        earliest = retryAt;
+      }
+    }
+    return earliest;
   };
 
   const getPendingBatches = (): Promise<StoredBatch[]> => {
@@ -213,11 +239,21 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
-  const acknowledgeBatch = (batchId: string, results: result[]): Promise<void> => {
+  /**
+   * Applies the backend's per-event results in one transaction:
+   * - accepted: delete the event.
+   * - rejected, not retryable: delete the event (reported in `dropped`).
+   * - rejected, retryable (or no flag, e.g. an older backend): count the attempt and put the
+   *   event back to pending with a backoff time, or delete it once the attempt cap is reached.
+   * The batch record is always deleted.
+   */
+  const acknowledgeBatch = (batchId: string, results: result[]): Promise<AcknowledgeSummary> => {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["events", "batches"], "readwrite");
       const batchStore = tx.objectStore("batches");
       const eventStore = tx.objectStore("events");
+      const summary: AcknowledgeSummary = { dropped: [], retried: 0 };
+      const now = Date.now();
 
       const batchRequest = batchStore.get(batchId);
 
@@ -226,27 +262,76 @@ export const createStorage = (db: IDBDatabase) => {
 
         if (!batch) return;
 
-        for (const event of results) {
-          const eventKey = [batch.websiteId, event.eventId];
+        for (const res of results) {
+          const eventKey = [batch.websiteId, res.eventId];
 
-          if (event.status === "accepted") {
+          if (res.status === "accepted") {
             eventStore.delete(eventKey);
-          } else if (event.status === "rejected") {
-            const eventRequest = eventStore.get(eventKey);
-            eventRequest.onsuccess = () => {
-              const event = eventRequest.result as StoredEvent;
-              if (!event) return;
-
-              event.batchId = null;
-              eventStore.put(event);
-            };
+            continue;
           }
+
+          const dropInfo = { eventId: res.eventId, code: res.code, reason: res.reason };
+
+          if (res.retryable === false) {
+            eventStore.delete(eventKey);
+            summary.dropped.push({ ...dropInfo, cause: "non_retryable" } satisfies DroppedEvent);
+            continue;
+          }
+
+          const eventRequest = eventStore.get(eventKey);
+          eventRequest.onsuccess = () => {
+            const stored = eventRequest.result as StoredEvent | undefined;
+            if (!stored) return;
+
+            const attemptCount = (stored.attemptCount ?? 0) + 1;
+
+            if (attemptCount >= MAX_REJECTION_ATTEMPTS) {
+              eventStore.delete(eventKey);
+              summary.dropped.push({ ...dropInfo, cause: "attempts_exhausted" });
+              return;
+            }
+
+            eventStore.put({
+              ...stored,
+              batchId: null,
+              attemptCount,
+              nextAttemptAt: now + getRetryDelay(attemptCount)
+            } satisfies StoredEvent);
+            summary.retried++;
+          };
         }
 
         batchStore.delete(batchId);
       };
 
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => resolve(summary);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+
+  /** Deletes a batch and all of its events. Used when the backend says the request can never succeed. */
+  const dropBatch = (batchId: string): Promise<number> => {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["events", "batches"], "readwrite");
+      const batchStore = tx.objectStore("batches");
+      const eventStore = tx.objectStore("events");
+      let dropped = 0;
+
+      const batchRequest = batchStore.get(batchId);
+
+      batchRequest.onsuccess = () => {
+        const batch = batchRequest.result as StoredBatch | undefined;
+        if (!batch) return;
+
+        for (const eventId of batch.eventIds) {
+          eventStore.delete([batch.websiteId, eventId]);
+          dropped++;
+        }
+        batchStore.delete(batchId);
+      };
+
+      tx.oncomplete = () => resolve(dropped);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
@@ -256,9 +341,11 @@ export const createStorage = (db: IDBDatabase) => {
     addEvent,
     createBatch,
     getPendingEvents,
+    getEarliestRetryAt,
     getPendingBatches,
     getBatchEvents,
     updateBatchStatus,
-    acknowledgeBatch
+    acknowledgeBatch,
+    dropBatch
   };
 };
