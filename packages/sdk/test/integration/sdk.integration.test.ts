@@ -7,7 +7,7 @@ vi.mock("../../src/idb", () => ({
 }));
 
 vi.mock("../../src/storage", () => ({
-  createStorage: vi.fn(() => ({}))
+  createStorage: vi.fn(() => ({ resetSendingBatch: vi.fn().mockResolvedValue(undefined) }))
 }));
 
 vi.mock("../../src/transport", () => ({
@@ -16,7 +16,8 @@ vi.mock("../../src/transport", () => ({
 
 vi.mock("../../src/batcher", () => ({
   createBatcher: vi.fn(() => ({
-    addEvent: vi.fn().mockResolvedValue(undefined)
+    addEvent: vi.fn().mockResolvedValue(undefined),
+    flush: vi.fn().mockResolvedValue(undefined)
   }))
 }));
 
