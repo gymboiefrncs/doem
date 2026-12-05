@@ -100,9 +100,9 @@ export const createBatcher = (
             }
 
             console.error("Failed to send batch:", error);
-            // if failed, implement retry later. this handling is temporary
+            // request failed, so record it: bumps the attempt count and sets the backoff time
             try {
-              await storage.updateBatchStatus(batch.batchId, "pending");
+              await storage.recordBatchFailure(batch.batchId);
             } catch {
               console.log("Failed to update batch status to pending after failed send");
             }
