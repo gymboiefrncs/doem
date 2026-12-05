@@ -1,4 +1,4 @@
-import { getRetryDelay, MAX_REJECTION_ATTEMPTS } from "./retry";
+import { getRetryDelay, MAX_REJECTION_ATTEMPTS, MAX_REJECTION_ATTEMPTS_BATCH } from "./retry";
 import type { TrackEvent } from "./tracker";
 import type { AcknowledgeSummary, DroppedEvent, result, StoredBatch, StoredEvent } from "./types";
 
@@ -111,6 +111,14 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
+  const getAllBatches = (): Promise<StoredBatch[]> => {
+    return new Promise((resolve, reject) => {
+      const request = db.transaction("batches", "readonly").objectStore("batches").getAll();
+      request.onsuccess = () => resolve(request.result as StoredBatch[]);
+      request.onerror = () => reject(request.error);
+    });
+  };
+
   /** Events ready to be batched: not in a batch, and past their retry time (if any). */
   const getPendingEvents = async (): Promise<StoredEvent[]> => {
     const now = Date.now();
@@ -122,14 +130,23 @@ export const createStorage = (db: IDBDatabase) => {
   const getEarliestRetryAt = async (): Promise<number | null> => {
     const now = Date.now();
     const unbatched = await getUnbatchedEvents();
+    const batches = await getAllBatches();
     let earliest: number | null = null;
 
-    for (const event of unbatched) {
-      const retryAt = event.nextAttemptAt ?? 0;
+    const consider = (retryAt: number) => {
       if (retryAt > now && (earliest === null || retryAt < earliest)) {
         earliest = retryAt;
       }
+    };
+
+    for (const event of unbatched) {
+      consider(event.nextAttemptAt ?? 0);
     }
+
+    for (const batch of batches) {
+      consider(batch.nextAttemptAt ?? 0);
+    }
+
     return earliest;
   };
 
@@ -138,7 +155,6 @@ export const createStorage = (db: IDBDatabase) => {
       const tx = db.transaction("batches", "readonly");
       const batchStore = tx.objectStore("batches");
       const pendingBatches: StoredBatch[] = [];
-
       const request = batchStore.openCursor();
 
       request.onsuccess = () => {
@@ -147,9 +163,10 @@ export const createStorage = (db: IDBDatabase) => {
           return;
         }
 
-        const event = cursor.value as StoredBatch;
-        if (event.status === "pending") {
-          pendingBatches.push(event);
+        const batch = cursor.value as StoredBatch;
+        const isDue = (batch.nextAttemptAt ?? 0) <= Date.now();
+        if ((batch.status === "pending" || batch.status === "retry") && isDue) {
+          pendingBatches.push(batch);
         }
         cursor.continue();
       };
@@ -375,6 +392,50 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
+  const recordBatchFailure = (batchId: string): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["events", "batches"], "readwrite");
+      const batchStore = tx.objectStore("batches");
+      const eventStore = tx.objectStore("events");
+
+      const batchRequest = batchStore.get(batchId);
+      batchRequest.onsuccess = () => {
+        const batch = batchRequest.result as StoredBatch;
+        if (!batch) return;
+
+        const attemptCount = batch.attemptCount + 1;
+
+        if (attemptCount >= MAX_REJECTION_ATTEMPTS_BATCH) {
+          for (const event of batch.eventIds) {
+            const eventRequest = eventStore.get([batch.websiteId, event]);
+            eventRequest.onsuccess = () => {
+              const stored = eventRequest.result as StoredEvent;
+              if (!stored) return;
+              eventStore.put({
+                ...stored,
+                batchId: null,
+                nextAttemptAt: Date.now() + getRetryDelay((stored.attemptCount ?? 0) + 1)
+              });
+            };
+          }
+          batchStore.delete(batchId);
+          return;
+        }
+
+        batchStore.put({
+          ...batch,
+          status: "retry",
+          attemptCount,
+          nextAttemptAt: Date.now() + getRetryDelay(attemptCount)
+        });
+      };
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+
   return {
     addEvent,
     createBatch,
@@ -385,6 +446,7 @@ export const createStorage = (db: IDBDatabase) => {
     updateBatchStatus,
     acknowledgeBatch,
     dropBatch,
-    resetSendingBatch
+    resetSendingBatch,
+    recordBatchFailure
   };
 };
