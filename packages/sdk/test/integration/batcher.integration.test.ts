@@ -525,4 +525,60 @@ describe("Batcher Integration", () => {
   it("never waits longer than the maximum delay", () => {
     expect(getRetryDelay(20, () => 0.5)).toBe(RETRY_MAX_DELAY_MS);
   });
+
+  describe("expiring old events", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+
+    it("deletes events older than the max age and keeps recent ones", async () => {
+      await storage.addEvent(makeEvent(1));
+      vi.setSystemTime(Date.now() + DAY + 1000);
+      await storage.addEvent(makeEvent(2));
+
+      const removed = await storage.pruneExpired(DAY);
+
+      expect(removed).toBe(1);
+      expect((await storedEvents()).map((e) => e.eventId)).toEqual(["event-2"]);
+    });
+
+    it("removes a batch once all of its events have expired", async () => {
+      for (let i = 1; i <= 3; i++) await storage.addEvent(makeEvent(i));
+      await storage.createBatch(await storage.getPendingEvents());
+
+      vi.setSystemTime(Date.now() + DAY + 1000);
+      await storage.pruneExpired(DAY);
+
+      expect(await storedEvents()).toHaveLength(0);
+      expect(await storedBatches()).toHaveLength(0);
+    });
+
+    it("keeps a batch that still has an unexpired event", async () => {
+      await storage.addEvent(makeEvent(1));
+      vi.setSystemTime(Date.now() + DAY + 1000);
+      await storage.addEvent(makeEvent(2));
+      await storage.createBatch(await storage.getPendingEvents());
+
+      await storage.pruneExpired(DAY);
+
+      const batches = await storedBatches();
+      expect(batches).toHaveLength(1);
+      expect(await storage.getBatchEvents(batches[0].batchId)).toHaveLength(1);
+    });
+
+    it("drops expired events instead of sending them", async () => {
+      await storage.addEvent(makeEvent(1));
+      vi.setSystemTime(Date.now() + DAY + 1000);
+      await batcher.addEvent(makeEvent(2));
+
+      await vi.advanceTimersByTimeAsync(5000);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+      const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+      expect(body.events.map((e: TrackEvent) => e.eventId)).toEqual(["event-2"]);
+    });
+  });
 });

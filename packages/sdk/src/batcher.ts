@@ -1,3 +1,4 @@
+import { EVENT_TTL_MS } from "./retry";
 import type { createStorage } from "./storage";
 import type { TrackEvent } from "./tracker";
 import { TransportError, type createTransport } from "./transport";
@@ -6,6 +7,7 @@ import type { DroppedEvent } from "./types";
 const BATCH_SIZE = 10;
 const FLUSH_INTERVAL_MS = 5000;
 const WORKER_COUNT = 3;
+const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 const logDropped = (dropped: DroppedEvent[]) => {
   for (const event of dropped) {
@@ -25,6 +27,22 @@ export const createBatcher = (
 ) => {
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let isFlushing = false;
+  let lastPrune = 0;
+
+  const pruneIfDue = async () => {
+    const now = Date.now();
+    if (now - lastPrune < PRUNE_INTERVAL_MS) return;
+    lastPrune = now;
+
+    try {
+      const removed = await storage.pruneExpired(EVENT_TTL_MS);
+      if (removed > 0) {
+        console.warn(`[DOEM] Dropped ${removed} unsent events older than the retention limit`);
+      }
+    } catch (error) {
+      console.error("[DOEM] Failed to prune expired events", error);
+    }
+  };
 
   /**
    * Arms the flush timer for whichever comes first: the regular interval (when events are
@@ -59,6 +77,7 @@ export const createBatcher = (
     isFlushing = true;
 
     try {
+      await pruneIfDue();
       let pendingEvents = await storage.getPendingEvents();
 
       while (pendingEvents.length > 0) {
@@ -122,6 +141,7 @@ export const createBatcher = (
       }
     }
   };
+
   const addEvent = async (event: TrackEvent) => {
     await storage.addEvent(event);
     const pendingEvents = await storage.getPendingEvents();

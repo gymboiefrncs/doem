@@ -436,6 +436,50 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
+  const pruneExpired = (maxAgeMs: number): Promise<number> => {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["events", "batches"], "readwrite");
+      const eventStore = tx.objectStore("events");
+      const batchStore = tx.objectStore("batches");
+      const cutoff = Date.now() - maxAgeMs;
+      const liveBatchIds = new Set<string>();
+
+      let removed = 0;
+
+      const eventRequest = eventStore.openCursor();
+      eventRequest.onsuccess = () => {
+        const eventCursor = eventRequest.result;
+
+        if (!eventCursor) {
+          const batchRequest = batchStore.openCursor();
+          batchRequest.onsuccess = () => {
+            const batchCursor = batchRequest.result;
+            if (!batchCursor) return;
+
+            const batch = batchCursor.value as StoredBatch;
+            if (!liveBatchIds.has(batch.batchId) && batch.createdAt < cutoff) {
+              batchCursor.delete();
+            }
+            batchCursor.continue();
+          };
+          return;
+        }
+
+        const event = eventCursor.value as StoredEvent;
+        if (event.createdAt < cutoff) {
+          eventCursor.delete();
+          removed++;
+        } else if (event.batchId !== null) {
+          liveBatchIds.add(event.batchId);
+        }
+        eventCursor.continue();
+      };
+      tx.oncomplete = () => resolve(removed);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+
   return {
     addEvent,
     createBatch,
@@ -447,6 +491,7 @@ export const createStorage = (db: IDBDatabase) => {
     acknowledgeBatch,
     dropBatch,
     resetSendingBatch,
-    recordBatchFailure
+    recordBatchFailure,
+    pruneExpired
   };
 };
