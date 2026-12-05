@@ -55,9 +55,10 @@ describe("initialize", () => {
   });
 
   it("sends to the default API URL", async () => {
-    await initialize({ websiteId: "test-website-id" });
+    const result = await initialize({ websiteId: "test-website-id" });
 
     expect(createTransport).toHaveBeenCalledWith({ apiUrl: "http://localhost:3000/api/v1" });
+    result.destroy();
   });
 
   it("creates the tracker with the website, visitor and batcher", async () => {
@@ -70,13 +71,15 @@ describe("initialize", () => {
       visitorId: "mock-visitor-id",
       batcher
     });
-    expect(result).toEqual({ track, trackPageView });
+    expect(result).toEqual({ track, trackPageView, destroy: expect.any(Function) });
+    result.destroy();
   });
 
   it("puts batches left in sending back to pending during initialization", async () => {
-    await initialize({ websiteId: "test-website-id" });
+    const result = await initialize({ websiteId: "test-website-id" });
 
     expect(resetSendingBatch).toHaveBeenCalledTimes(1);
+    result.destroy();
   });
 
   it("flushes only after sending batches have been reset", async () => {
@@ -89,9 +92,10 @@ describe("initialize", () => {
       order.push("flush");
     });
 
-    await initialize({ websiteId: "test-website-id" });
+    const result = await initialize({ websiteId: "test-website-id" });
 
     await vi.waitFor(() => expect(order).toEqual(["reset", "flush"]));
+    result.destroy();
   });
 
   it("still initializes, logs, and flushes when the reset fails", async () => {
@@ -103,8 +107,9 @@ describe("initialize", () => {
 
     await vi.waitFor(() => expect(batcher.flush).toHaveBeenCalledTimes(1));
     expect(consoleError).toHaveBeenCalledWith("[DOEM] Failed to reset sending batches", error);
-    expect(result).toEqual({ track, trackPageView });
+    expect(result).toEqual({ track, trackPageView, destroy: expect.any(Function) });
     consoleError.mockRestore();
+    result.destroy();
   });
 
   it("still initializes and logs when the initial flush fails", async () => {
@@ -120,7 +125,25 @@ describe("initialize", () => {
         error
       )
     );
-    expect(result).toEqual({ track, trackPageView });
+    expect(result).toEqual({ track, trackPageView, destroy: expect.any(Function) });
     consoleError.mockRestore();
+    result.destroy();
+  });
+
+  it("flushes on pagehide and visibilitychange, and stops after destroy", async () => {
+    const result = await initialize({ websiteId: "test-website-id" });
+
+    batcher.flush.mockClear();
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(batcher.flush).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, "visibilityState", { value: "hidden", writable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(batcher.flush).toHaveBeenCalledTimes(2);
+
+    result.destroy();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(batcher.flush).toHaveBeenCalledTimes(2);
   });
 });

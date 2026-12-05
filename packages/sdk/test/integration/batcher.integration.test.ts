@@ -6,7 +6,7 @@ import type { TrackEvent } from "../../src/tracker";
 import { openDatabase } from "../../src/idb";
 import { createTransport } from "../../src/transport";
 import type { StoredBatch, StoredEvent } from "../../src/types";
-import { getRetryDelay, RETRY_MAX_DELAY_MS } from "../../src/retry";
+import { getRetryDelay, MAX_REJECTION_ATTEMPTS_BATCH, RETRY_MAX_DELAY_MS } from "../../src/retry";
 
 const API_URL = "http://localhost:3000/api/v1";
 const DB_NAME = "doem_sdk";
@@ -579,6 +579,57 @@ describe("Batcher Integration", () => {
 
       const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
       expect(body.events.map((e: TrackEvent) => e.eventId)).toEqual(["event-2"]);
+    });
+  });
+
+  describe("batch attempt cap", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+
+    const makeBatch = async () => {
+      for (let i = 1; i <= 3; i++) await storage.addEvent(makeEvent(i));
+      return storage.createBatch(await storage.getPendingEvents());
+    };
+
+    it("keeps the batch and counts each failure below the cap", async () => {
+      const batch = await makeBatch();
+
+      for (let i = 1; i < MAX_REJECTION_ATTEMPTS_BATCH; i++) {
+        await storage.recordBatchFailure(batch.batchId);
+      }
+
+      const [stored] = await storedBatches();
+      expect(stored.attemptCount).toBe(MAX_REJECTION_ATTEMPTS_BATCH - 1);
+      expect(stored.status).toBe("retry");
+      expect(stored.nextAttemptAt).toBeGreaterThan(Date.now());
+
+      const events = await storedEvents();
+      expect(events).toHaveLength(3);
+      expect(events.every((event) => event.batchId === batch.batchId)).toBe(true);
+    });
+
+    it("releases the events back to unbatched once the cap is reached", async () => {
+      const batch = await makeBatch();
+
+      for (let i = 0; i < MAX_REJECTION_ATTEMPTS_BATCH; i++) {
+        await storage.recordBatchFailure(batch.batchId);
+      }
+
+      expect(await storedBatches()).toHaveLength(0);
+
+      const events = await storedEvents();
+      expect(events).toHaveLength(3);
+      for (const event of events) {
+        expect(event.batchId).toBeNull();
+        // a failed request says nothing about the event, so it is not counted as a rejection
+        expect(event.attemptCount).toBe(0);
+        // they wait before being regrouped, instead of being resent at once
+        expect(event.nextAttemptAt).toBeGreaterThan(Date.now());
+      }
+
+      expect(await storage.getPendingEvents()).toHaveLength(0);
+      expect(await storage.getEarliestRetryAt()).not.toBeNull();
     });
   });
 });
