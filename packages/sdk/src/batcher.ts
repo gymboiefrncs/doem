@@ -133,6 +133,7 @@ export const createBatcher = (
   };
 
   return {
-    addEvent
+    addEvent,
+    flush
   };
 };

@@ -20,22 +20,17 @@ export interface TrackEvent {
 
 interface TrackerConfig {
   websiteId: string;
-  apiUrl: string;
+  batcher: ReturnType<typeof createBatcher>;
+  visitorId: string;
 }
 
-export const createTracker = async (config: TrackerConfig) => {
-  const db = await openDatabase();
-  const visitorId = getVisitorId(config.websiteId);
-  const transport = createTransport({ apiUrl: config.apiUrl });
-  const storage = createStorage(db);
-  const batcher = createBatcher(storage, transport);
-
+export const createTracker = async ({ websiteId, batcher, visitorId }: TrackerConfig) => {
   const createEvent = (eventName: string, properties?: Record<string, unknown>): TrackEvent => {
-    const session = getOrCreateSession(config.websiteId);
+    const session = getOrCreateSession(websiteId);
 
     return {
       eventId: crypto.randomUUID(),
-      websiteId: config.websiteId,
+      websiteId: websiteId,
       visitorId,
       sessionId: session.sessionId,
       eventName,

@@ -1,35 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTracker } from "../../src/tracker";
+import { createBatcher } from "../../src/batcher";
 
 const { addEvent } = vi.hoisted(() => ({
-  addEvent: vi.fn().mockResolvedValue(undefined)
-}));
-
-vi.mock("../../src/visitor", () => ({
-  getVisitorId: vi.fn(() => "mock-visitor-id")
+  addEvent: vi.fn()
 }));
 
 vi.mock("../../src/session", () => ({
   getOrCreateSession: vi.fn(() => ({ sessionId: "mock-session-id", lastActivity: 0 }))
 }));
 
-vi.mock("../../src/batcher", () => ({
-  createBatcher: vi.fn(() => ({ addEvent }))
-}));
-
-vi.mock("../../src/idb", () => ({
-  openDatabase: vi.fn().mockResolvedValue({})
-}));
-
-vi.mock("../../src/transport", () => ({
-  createTransport: vi.fn(() => ({}))
-}));
-
 vi.mock("../../src/storage", () => ({ createStorage: vi.fn(() => {}) }));
 
 const config = {
   websiteId: "test-website-id",
-  apiUrl: "http://localhost:3000/api/v1"
+  batcher: { addEvent } as unknown as ReturnType<typeof createBatcher>,
+  visitorId: "mock-visitor-id"
 };
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -37,6 +23,7 @@ const NOW = new Date("2026-01-01T00:00:00.000Z");
 describe("createTracker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    addEvent.mockResolvedValue(undefined);
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.stubGlobal("crypto", { randomUUID: () => "mock-event-id" });

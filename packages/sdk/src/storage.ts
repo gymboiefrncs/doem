@@ -208,6 +208,44 @@ export const createStorage = (db: IDBDatabase) => {
     });
   };
 
+  const resetSendingBatch = (): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("batches", "readwrite");
+      const batchStore = tx.objectStore("batches");
+      const request = batchStore.openCursor();
+
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+
+        const batch = cursor.value as StoredBatch;
+
+        if (batch.status === "sending") {
+          batch.status = "pending";
+          cursor.update(batch);
+        }
+
+        cursor.continue();
+      };
+
+      request.onerror = () => {
+        reject(request.error);
+      };
+
+      tx.oncomplete = () => {
+        resolve();
+      };
+
+      tx.onerror = () => {
+        reject(tx.error);
+      };
+
+      tx.onabort = () => {
+        reject(tx.error);
+      };
+    });
+  };
+
   const updateBatchStatus = (
     batchId: string,
     status: "pending" | "sending" | "retry"
@@ -346,6 +384,7 @@ export const createStorage = (db: IDBDatabase) => {
     getBatchEvents,
     updateBatchStatus,
     acknowledgeBatch,
-    dropBatch
+    dropBatch,
+    resetSendingBatch
   };
 };
