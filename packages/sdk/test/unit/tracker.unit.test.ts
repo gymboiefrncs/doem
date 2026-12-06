@@ -92,5 +92,22 @@ describe("createTracker", () => {
       expect(event.eventName).toBe("button_click");
       expect(consoleError).toHaveBeenCalledWith("[DOEM] Failed to add event to batcher:", error);
     });
+
+    it("does not send an event larger than the max size", async () => {
+      const tracker = await createTracker(config);
+      tracker.track("big", { data: "x".repeat(10 * 1024) });
+
+      expect(addEvent).not.toHaveBeenCalled();
+    });
+
+    it("does not send an event that cannot be serialized", async () => {
+      const tracker = await createTracker(config);
+      const circular: Record<string, unknown> = {};
+      circular.self = circular;
+
+      tracker.track("circular", circular);
+
+      expect(addEvent).not.toHaveBeenCalled();
+    });
   });
 });

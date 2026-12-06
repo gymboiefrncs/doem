@@ -29,6 +29,7 @@ export const createTransport = (config: TransportConfig) => {
   const send = async (event: TrackEvent[]): Promise<TrackEventBatchResponse> => {
     const response = await fetch(endpoint, {
       method: "POST",
+      keepalive: true,
       headers: {
         "Content-Type": "application/json"
       },

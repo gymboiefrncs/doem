@@ -25,6 +25,23 @@ export const initialize = async (config: DoemConfig) => {
 
   const tracker = await createTracker({ websiteId, batcher, visitorId });
 
+  const flushOnExit = () => {
+    batcher
+      .flush()
+      .catch((error) => console.error("[DOEM] Failed to flush batches on exit", error));
+  };
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === "hidden") {
+      flushOnExit();
+    }
+  };
+
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", flushOnExit);
+  }
+
   // reset any batches that were in the "sending" state
   storage
     .resetSendingBatch()
@@ -32,8 +49,16 @@ export const initialize = async (config: DoemConfig) => {
     .then(() => batcher.flush())
     .catch((error) => console.error("[DOEM] Failed to flush batches on initialization", error));
 
+  const destroy = () => {
+    if (typeof window !== "undefined" && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", flushOnExit);
+    }
+  };
+
   return {
     track: tracker.track,
-    trackPageView: tracker.trackPageView
+    trackPageView: tracker.trackPageView,
+    destroy
   };
 };
