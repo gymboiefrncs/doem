@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { createStorage } from "../../src/storage";
 import { createBatcher } from "../../src/batcher";
-import type { TrackEvent } from "../../src/tracker";
+import type { TrackEvent } from "../../src/types";
 import { openDatabase } from "../../src/idb";
 import { createTransport } from "../../src/transport";
 import type { StoredBatch, StoredEvent } from "../../src/types";
-import { getRetryDelay, MAX_REJECTION_ATTEMPTS_BATCH, RETRY_MAX_DELAY_MS } from "../../src/retry";
+import { getRetryDelay, MAX_BATCH_SEND_FAILURES, RETRY_MAX_DELAY_MS } from "../../src/retry";
 
 const API_URL = "http://localhost:3000/api/v1";
 const DB_NAME = "doem_sdk";
@@ -595,12 +595,12 @@ describe("Batcher Integration", () => {
     it("keeps the batch and counts each failure below the cap", async () => {
       const batch = await makeBatch();
 
-      for (let i = 1; i < MAX_REJECTION_ATTEMPTS_BATCH; i++) {
+      for (let i = 1; i < MAX_BATCH_SEND_FAILURES; i++) {
         await storage.recordBatchFailure(batch.batchId);
       }
 
       const [stored] = await storedBatches();
-      expect(stored.attemptCount).toBe(MAX_REJECTION_ATTEMPTS_BATCH - 1);
+      expect(stored.attemptCount).toBe(MAX_BATCH_SEND_FAILURES - 1);
       expect(stored.status).toBe("retry");
       expect(stored.nextAttemptAt).toBeGreaterThan(Date.now());
 
@@ -612,7 +612,7 @@ describe("Batcher Integration", () => {
     it("releases the events back to unbatched once the cap is reached", async () => {
       const batch = await makeBatch();
 
-      for (let i = 0; i < MAX_REJECTION_ATTEMPTS_BATCH; i++) {
+      for (let i = 0; i < MAX_BATCH_SEND_FAILURES; i++) {
         await storage.recordBatchFailure(batch.batchId);
       }
 

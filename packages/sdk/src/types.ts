@@ -1,5 +1,18 @@
-import type { TrackEventBatchResponse } from "../../shared/src/index";
-import type { TrackEvent } from "./tracker";
+import type { TrackEventBatchResponse } from "@doem/shared";
+
+/** An analytics event as it is built by the tracker and sent to the backend. */
+export interface TrackEvent {
+  eventId: string;
+  websiteId: string;
+  visitorId: string;
+  sessionId: string;
+  eventName: string;
+  properties?: Record<string, unknown>;
+  url: string;
+  title?: string;
+  referrer?: string;
+  timestamp: number;
+}
 
 export interface StoredEvent {
   websiteId: string;
@@ -13,17 +26,20 @@ export interface StoredEvent {
   nextAttemptAt?: number | null;
 }
 
+export type BatchStatus = "pending" | "sending" | "retry";
+
 export interface StoredBatch {
   batchId: string;
   websiteId: string;
   eventIds: string[];
-  status: "pending" | "sending" | "retry";
+  status: BatchStatus;
   attemptCount: number;
   createdAt: number;
   nextAttemptAt: number | null;
 }
 
-export type result = TrackEventBatchResponse["result"][number];
+/** The backend's verdict for a single event of a batch. */
+export type EventResult = TrackEventBatchResponse["result"][number];
 
 export interface DroppedEvent {
   eventId: string;

@@ -35,7 +35,7 @@ vi.mock("../../src/visitor", () => ({
 }));
 
 vi.mock("../../src/tracker", () => ({
-  createTracker: vi.fn().mockResolvedValue({ track, trackPageView })
+  createTracker: vi.fn().mockReturnValue({ track, trackPageView })
 }));
 
 describe("initialize", () => {

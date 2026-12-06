@@ -1,21 +1,27 @@
 {
   "name": "@doem/sdk",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "Browser tracking SDK for DOEM",
+  "type": "module",
+  "main": "dist/tracker.js",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/index.ts --bundle --minify --format=iife --outfile=dist/tracker.js",
     "test": "vitest"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "packageManager": "pnpm@10.29.3",
+  "dependencies": {
+    "@doem/shared": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.8",
     "jsdom": "^31.0.1"
-  }
+  },
+  "packageManager": "pnpm@10.29.3",
+  "license": "ISC"
 }

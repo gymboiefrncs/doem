@@ -1,12 +1,13 @@
-import { EVENT_TTL_MS } from "./retry";
-import type { createStorage } from "./storage";
-import type { TrackEvent } from "./tracker";
-import { TransportError, type createTransport } from "./transport";
-import type { DroppedEvent } from "./types";
+import type { EventStorage } from "./storage";
+import { TransportError, type Transport } from "./transport";
+import type { DroppedEvent, StoredBatch, TrackEvent } from "./types";
 
 const BATCH_SIZE = 10;
 const FLUSH_INTERVAL_MS = 5000;
 const WORKER_COUNT = 3;
+
+/** Unsent events older than this are deleted. */
+const EVENT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 const logDropped = (dropped: DroppedEvent[]) => {
@@ -21,13 +22,17 @@ const logDropped = (dropped: DroppedEvent[]) => {
   }
 };
 
-export const createBatcher = (
-  storage: ReturnType<typeof createStorage>,
-  transport: ReturnType<typeof createTransport>
-) => {
+export const createBatcher = (storage: EventStorage, transport: Transport) => {
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let isFlushing = false;
   let lastPrune = 0;
+
+  const clearFlushTimer = () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+  };
 
   const pruneIfDue = async () => {
     const now = Date.now();
@@ -67,78 +72,94 @@ export const createBatcher = (
     }
   };
 
-  const flush = async () => {
-    if (flushTimer) {
-      clearTimeout(flushTimer);
-      flushTimer = null;
+  /** Moves every ready event into a batch of at most BATCH_SIZE events. */
+  const groupEventsIntoBatches = async () => {
+    let pendingEvents = await storage.getPendingEvents();
+
+    while (pendingEvents.length > 0) {
+      await storage.createBatch(pendingEvents.slice(0, BATCH_SIZE));
+      pendingEvents = await storage.getPendingEvents();
     }
+  };
+
+  /** What to do with a batch whose request failed. Never throws. */
+  const handleSendFailure = async (batch: StoredBatch, error: unknown) => {
+    // the request itself is wrong (400, 404, ...): resending cannot help, so drop it
+    if (error instanceof TransportError && error.isPermanent) {
+      console.warn(`[DOEM] Dropping batch, the server refused it: ${error.message}`);
+      try {
+        await storage.dropBatch(batch.batchId);
+        return;
+      } catch (dropError) {
+        console.error("[DOEM] Failed to drop batch after a permanent failure", dropError);
+      }
+    }
+
+    console.error("[DOEM] Failed to send batch:", error);
+    // record the failure: bumps the attempt count and sets the backoff time
+    try {
+      await storage.recordBatchFailure(batch.batchId);
+    } catch (recordError) {
+      console.error("[DOEM] Failed to record the batch failure", recordError);
+    }
+  };
+
+  const sendBatch = async (batch: StoredBatch) => {
+    try {
+      const events = await storage.getBatchEvents(batch.batchId);
+      if (events.length === 0) return;
+
+      await storage.updateBatchStatus(batch.batchId, "sending");
+
+      const res = await transport.send(events.map((event) => event.payload));
+
+      const summary = await storage.acknowledgeBatch(batch.batchId, res.result);
+      logDropped(summary.dropped);
+    } catch (error) {
+      await handleSendFailure(batch, error);
+    }
+  };
+
+  /** Sends the given batches, WORKER_COUNT at a time. */
+  const sendBatches = async (batches: StoredBatch[]) => {
+    const queue = [...batches];
+
+    const worker = async () => {
+      for (let batch = queue.shift(); batch; batch = queue.shift()) {
+        await sendBatch(batch);
+      }
+    };
+
+    await Promise.allSettled(Array.from({ length: WORKER_COUNT }, worker));
+  };
+
+  /**
+   * Called when a flush ends: if a full batch of events piled up while we were sending, go
+   * again right away, otherwise arm the timer for whatever is left.
+   */
+  const continueAfterFlush = async () => {
+    const remaining = await storage.getPendingEvents();
+
+    if (remaining.length >= BATCH_SIZE) {
+      await flush();
+    } else {
+      await scheduleFlush(remaining.length > 0);
+    }
+  };
+
+  const flush = async () => {
+    clearFlushTimer();
 
     if (isFlushing) return;
     isFlushing = true;
 
     try {
       await pruneIfDue();
-      let pendingEvents = await storage.getPendingEvents();
-
-      while (pendingEvents.length > 0) {
-        const eventsToBatch = pendingEvents.slice(0, BATCH_SIZE);
-        await storage.createBatch(eventsToBatch);
-        pendingEvents = await storage.getPendingEvents();
-      }
-
-      const pendingBatches = await storage.getPendingBatches();
-
-      const batchQueue = [...pendingBatches];
-
-      const worker = async () => {
-        while (batchQueue.length > 0) {
-          const batch = batchQueue.shift();
-
-          if (!batch) continue;
-
-          try {
-            const events = await storage.getBatchEvents(batch.batchId);
-            if (events.length === 0) continue;
-
-            await storage.updateBatchStatus(batch.batchId, "sending");
-
-            const res = await transport.send(events.map((event) => event.payload));
-
-            const summary = await storage.acknowledgeBatch(batch.batchId, res.result);
-            logDropped(summary.dropped);
-          } catch (error) {
-            // the request itself is wrong (400, 404, ...): resending cannot help, so drop it
-            if (error instanceof TransportError && error.isPermanent) {
-              console.warn(`[DOEM] Dropping batch, the server refused it: ${error.message}`);
-              try {
-                await storage.dropBatch(batch.batchId);
-                continue;
-              } catch {
-                console.log("Failed to drop batch after a permanent failure");
-              }
-            }
-
-            console.error("Failed to send batch:", error);
-            // request failed, so record it: bumps the attempt count and sets the backoff time
-            try {
-              await storage.recordBatchFailure(batch.batchId);
-            } catch {
-              console.log("Failed to update batch status to pending after failed send");
-            }
-          }
-        }
-      };
-      const workers = Array.from({ length: WORKER_COUNT }, worker);
-      await Promise.allSettled(workers);
+      await groupEventsIntoBatches();
+      await sendBatches(await storage.getPendingBatches());
     } finally {
       isFlushing = false;
-
-      const remaining = await storage.getPendingEvents();
-      if (remaining.length >= BATCH_SIZE) {
-        await flush();
-      } else {
-        await scheduleFlush(remaining.length > 0);
-      }
+      await continueAfterFlush();
     }
   };
 
@@ -157,3 +178,5 @@ export const createBatcher = (
     flush
   };
 };
+
+export type Batcher = ReturnType<typeof createBatcher>;

@@ -1,9 +1,9 @@
-import { initalize } from "./client";
+import type { initialize } from "./client";
 
 declare global {
   interface Window {
-    doem: Awaited<ReturnType<typeof initalize>>;
-    doemReady: ReturnType<typeof initalize>;
+    doem: Awaited<ReturnType<typeof initialize>>;
+    doemReady: ReturnType<typeof initialize>;
   }
 }
 

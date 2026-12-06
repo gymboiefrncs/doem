@@ -1,50 +1,52 @@
-const SESSION_TIMEOUT = 30 * 60 * 1000;
+import { readStored, storageKey, writeStored } from "./local-storage";
+
+const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 export interface SessionData {
   sessionId: string;
   lastActivity: number;
 }
 
-const readSession = (storageKey: string): SessionData | null => {
-  const storedSession = localStorage.getItem(storageKey);
+const isSessionData = (value: unknown): value is SessionData => {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "sessionId" in value &&
+    "lastActivity" in value &&
+    typeof value.sessionId === "string" &&
+    typeof value.lastActivity === "number"
+  );
+};
+
+const readSession = (key: string): SessionData | null => {
+  const storedSession = readStored(key);
   if (!storedSession) return null;
 
   try {
     const parsed: unknown = JSON.parse(storedSession);
+    if (!isSessionData(parsed)) return null;
 
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      !("sessionId" in parsed) ||
-      !("lastActivity" in parsed)
-    )
-      return null;
-
-    if (typeof parsed.sessionId !== "string" || typeof parsed.lastActivity !== "number")
-      return null;
-
-    return {
-      sessionId: parsed.sessionId,
-      lastActivity: parsed.lastActivity
-    };
-  } catch (error) {
+    return { sessionId: parsed.sessionId, lastActivity: parsed.lastActivity };
+  } catch {
     return null;
   }
 };
 
+/** Returns the current session, starting a new one after 30 minutes of inactivity. */
 export const getOrCreateSession = (websiteId: string): SessionData => {
-  const storageKey = `doem:session:${websiteId}`;
+  const key = storageKey("session", websiteId);
 
-  const existingSession = readSession(storageKey);
+  const existingSession = readSession(key);
 
-  const isExpired = !existingSession || Date.now() - existingSession.lastActivity > SESSION_TIMEOUT;
+  const isExpired =
+    !existingSession || Date.now() - existingSession.lastActivity > SESSION_TIMEOUT_MS;
 
   const session: SessionData = {
     sessionId: isExpired ? crypto.randomUUID() : existingSession.sessionId,
     lastActivity: Date.now()
   };
 
-  localStorage.setItem(storageKey, JSON.stringify(session));
+  writeStored(key, JSON.stringify(session));
 
   return session;
 };

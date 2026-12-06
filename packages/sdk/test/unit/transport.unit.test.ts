@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TrackEvent } from "../../src/tracker";
+import type { TrackEvent } from "../../src/types";
 import { createTransport, TransportError } from "../../src/transport";
 
 const apiUrl = "http://localhost:3000/api/v1";

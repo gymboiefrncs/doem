@@ -74,6 +74,10 @@ importers:
         version: 7.0.2
 
   packages/sdk:
+    dependencies:
+      '@doem/shared':
+        specifier: workspace:*
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^26.6.6
