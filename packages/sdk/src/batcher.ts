@@ -1,6 +1,14 @@
 import type { EventStorage } from "./storage";
+import type { StoredBatch } from "./storage";
 import { TransportError, type Transport } from "./transport";
-import type { DroppedEvent, StoredBatch, TrackEvent } from "./types";
+import type { TrackEvent } from "./types";
+
+export interface DroppedEvent {
+  eventId: string;
+  cause: "non_retryable" | "attempts_exhausted";
+  code?: string;
+  reason?: string;
+}
 
 const BATCH_SIZE = 10;
 const FLUSH_INTERVAL_MS = 5000;
@@ -82,7 +90,7 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
     }
   };
 
-  /** What to do with a batch whose request failed. Never throws. */
+  /** What to do with a batch whose request failed. */
   const handleSendFailure = async (batch: StoredBatch, error: unknown) => {
     // the request itself is wrong (400, 404, ...): resending cannot help, so drop it
     if (error instanceof TransportError && error.isPermanent) {

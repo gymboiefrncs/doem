@@ -1,5 +1,5 @@
 import { getRetryDelay, MAX_REJECTION_ATTEMPTS, MAX_BATCH_SEND_FAILURES } from "../retry";
-import type { AcknowledgeSummary, EventResult, StoredBatch, StoredEvent } from "../types";
+import type { AcknowledgeSummary, EventResult, StoredBatch, StoredEvent } from "./types";
 import { BATCHES_STORE, EVENTS_STORE } from "./schema";
 import { runTransaction } from "./tx";
 
@@ -12,7 +12,7 @@ import { runTransaction } from "./tx";
  * Applies the backend's per-event results in one transaction:
  * - accepted: delete the event.
  * - rejected, not retryable: delete the event (reported in `dropped`).
- * - rejected, retryable (or no flag, e.g. an older backend): count the attempt and put the
+ * - rejected, retryable (or no flag): count the attempt and put the
  *   event back to pending with a backoff time, or delete it once the attempt cap is reached.
  * The batch record is always deleted.
  */

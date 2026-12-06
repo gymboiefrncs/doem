@@ -1,4 +1,4 @@
-import type { BatchStatus, StoredBatch, StoredEvent } from "../types";
+import type { BatchStatus, StoredBatch, StoredEvent } from "./types";
 import { BATCHES_STORE, EVENTS_STORE } from "./schema";
 import { collectWhere, runTransaction } from "./tx";
 

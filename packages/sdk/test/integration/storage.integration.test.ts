@@ -4,7 +4,8 @@ import { openDatabase } from "../../src/idb";
 import { MAX_REJECTION_ATTEMPTS } from "../../src/retry";
 import { createStorage, type EventStorage } from "../../src/storage";
 import { DB_NAME } from "../../src/storage/schema";
-import type { StoredEvent, TrackEvent } from "../../src/types";
+import type { TrackEvent } from "../../src/types";
+import type { StoredEvent } from "../../src/storage";
 
 const WEBSITE_ID = "site-1";
 
@@ -119,12 +120,11 @@ describe("storage", () => {
   });
 });
 
-describe("database upgrade", () => {
-  it("adds the batchId index to a version 1 database and keeps its data", async () => {
+describe("database compatibility", () => {
+  it("looks up batch events in a version 1 database without an index", async () => {
     db.close();
     await deleteDatabase();
 
-    // a database as the first SDK release created it: no index
     const v1 = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => {

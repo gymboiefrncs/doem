@@ -1,4 +1,4 @@
-import type { TrackEventBatchResponse } from "@doem/shared";
+import type { TrackEventBatchResponse } from "../../shared/src";
 import type { TrackEvent } from "./types";
 
 interface TransportConfig {

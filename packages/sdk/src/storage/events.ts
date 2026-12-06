@@ -1,6 +1,7 @@
-import type { StoredEvent, TrackEvent } from "../types";
-import { EVENTS_BY_BATCH_INDEX, EVENTS_STORE } from "./schema";
+import type { TrackEvent } from "../types";
+import { EVENTS_STORE } from "./schema";
 import { collectWhere, runTransaction } from "./tx";
+import type { StoredEvent } from "./types";
 
 export const addEvent = (db: IDBDatabase, event: TrackEvent): Promise<void> => {
   const storedEvent: StoredEvent = {
@@ -33,8 +34,7 @@ export const getPendingEvents = async (db: IDBDatabase): Promise<StoredEvent[]> 
 };
 
 export const getBatchEvents = (db: IDBDatabase, batchId: string): Promise<StoredEvent[]> => {
-  return runTransaction(db, EVENTS_STORE, "readonly", (tx) => {
-    const request = tx.objectStore(EVENTS_STORE).index(EVENTS_BY_BATCH_INDEX).getAll(batchId);
-    return () => request.result as StoredEvent[];
-  });
+  return runTransaction(db, EVENTS_STORE, "readonly", (tx) =>
+    collectWhere<StoredEvent>(tx.objectStore(EVENTS_STORE), (event) => event.batchId === batchId)
+  );
 };

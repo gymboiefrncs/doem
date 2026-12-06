@@ -1,4 +1,5 @@
-import type { BatchStatus, EventResult, StoredEvent, TrackEvent } from "../types";
+import type { BatchStatus, EventResult, StoredEvent } from "./types";
+import type { TrackEvent } from "../types";
 import { createBatch, getPendingBatches, resetSendingBatches, updateBatchStatus } from "./batches";
 import { acknowledgeBatch, dropBatch, recordBatchFailure } from "./delivery";
 import { addEvent, getBatchEvents, getPendingEvents } from "./events";
@@ -35,3 +36,4 @@ export const createStorage = (db: IDBDatabase) => ({
 });
 
 export type EventStorage = ReturnType<typeof createStorage>;
+export * from "./types";

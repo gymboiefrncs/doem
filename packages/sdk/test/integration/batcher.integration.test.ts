@@ -5,7 +5,7 @@ import { createBatcher } from "../../src/batcher";
 import type { TrackEvent } from "../../src/types";
 import { openDatabase } from "../../src/idb";
 import { createTransport } from "../../src/transport";
-import type { StoredBatch, StoredEvent } from "../../src/types";
+import type { StoredBatch, StoredEvent } from "../../src/storage";
 import { getRetryDelay, MAX_BATCH_SEND_FAILURES, RETRY_MAX_DELAY_MS } from "../../src/retry";
 
 const API_URL = "http://localhost:3000/api/v1";

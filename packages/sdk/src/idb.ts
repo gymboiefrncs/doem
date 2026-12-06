@@ -1,10 +1,4 @@
-import {
-  BATCHES_STORE,
-  DB_NAME,
-  DB_VERSION,
-  EVENTS_BY_BATCH_INDEX,
-  EVENTS_STORE
-} from "./storage/schema";
+import { BATCHES_STORE, DB_NAME, DB_VERSION, EVENTS_STORE } from "./storage/schema";
 
 export const openDatabase = (): Promise<IDBDatabase> => {
   return new Promise((resolve, reject) => {
@@ -17,11 +11,6 @@ export const openDatabase = (): Promise<IDBDatabase> => {
       if (event.oldVersion < 1) {
         db.createObjectStore(EVENTS_STORE, { keyPath: ["websiteId", "eventId"] });
         db.createObjectStore(BATCHES_STORE, { keyPath: "batchId" });
-      }
-
-      if (event.oldVersion < 2 && upgradeTx) {
-        // createIndex also indexes the records that are already stored
-        upgradeTx.objectStore(EVENTS_STORE).createIndex(EVENTS_BY_BATCH_INDEX, "batchId");
       }
     };
 

@@ -1,4 +1,4 @@
-import type { StoredBatch, StoredEvent } from "../types";
+import type { StoredBatch, StoredEvent } from "./types";
 import { BATCHES_STORE, EVENTS_STORE } from "./schema";
 import { runTransaction } from "./tx";
 

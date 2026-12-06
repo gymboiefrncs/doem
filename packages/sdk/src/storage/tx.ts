@@ -23,7 +23,7 @@ export const runTransaction = <T = void>(
 };
 
 /**
- * Walks every record of a store (or index) with a cursor and keeps the ones that match.
+ * Walks every record of a store with a cursor and keeps the ones that match.
  * Returns a getter for the matches, meant to be returned from a `runTransaction` callback.
  */
 export const collectWhere = <T>(
