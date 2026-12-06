@@ -1,9 +1,15 @@
 import { createBatcher } from "./batcher";
-import { openDatabase } from "./idb";
 import { getOrCreateSession } from "./session";
-import { createStorage } from "./storage";
-import { createTransport } from "./transport";
-import { getVisitorId } from "./visitor";
+
+const MAX_EVENT_SIZE = 5 * 1024; // 5kb
+
+const isTooLarge = (event: TrackEvent): boolean => {
+  try {
+    return new TextEncoder().encode(JSON.stringify(event)).length > MAX_EVENT_SIZE;
+  } catch {
+    return true; // cant serialize the event, treat it as too large
+  }
+};
 
 export interface TrackEvent {
   eventId: string;
@@ -44,6 +50,18 @@ export const createTracker = async ({ websiteId, batcher, visitorId }: TrackerCo
 
   const track = (eventName: string, properties?: Record<string, unknown>): TrackEvent => {
     const event = createEvent(eventName, properties);
+
+    if (isTooLarge(event)) {
+      console.error(
+        `[DOEM] Event "${eventName}" is too large to send. Max size is ${MAX_EVENT_SIZE} bytes.`
+      );
+      /**
+       * dropped, not queued
+       * still returnthe event so track() always returns TrackEvent
+       */
+      return event;
+    }
+
     batcher.addEvent(event).catch((error) => {
       console.error("[DOEM] Failed to add event to batcher:", error);
     });
