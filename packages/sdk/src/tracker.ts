@@ -1,5 +1,6 @@
-import { createBatcher } from "./batcher";
+import type { Batcher } from "./batcher";
 import { getOrCreateSession } from "./session";
+import type { TrackEvent } from "./types";
 
 const MAX_EVENT_SIZE = 5 * 1024; // 5kb
 
@@ -7,36 +8,23 @@ const isTooLarge = (event: TrackEvent): boolean => {
   try {
     return new TextEncoder().encode(JSON.stringify(event)).length > MAX_EVENT_SIZE;
   } catch {
-    return true; // cant serialize the event, treat it as too large
+    return true; // can't serialize the event, treat it as too large
   }
 };
 
-export interface TrackEvent {
-  eventId: string;
-  websiteId: string;
-  visitorId: string;
-  sessionId: string;
-  eventName: string;
-  properties?: Record<string, unknown>;
-  url: string;
-  title?: string;
-  referrer?: string;
-  timestamp: number;
-}
-
 interface TrackerConfig {
   websiteId: string;
-  batcher: ReturnType<typeof createBatcher>;
+  batcher: Batcher;
   visitorId: string;
 }
 
-export const createTracker = async ({ websiteId, batcher, visitorId }: TrackerConfig) => {
+export const createTracker = ({ websiteId, batcher, visitorId }: TrackerConfig) => {
   const createEvent = (eventName: string, properties?: Record<string, unknown>): TrackEvent => {
     const session = getOrCreateSession(websiteId);
 
     return {
       eventId: crypto.randomUUID(),
-      websiteId: websiteId,
+      websiteId,
       visitorId,
       sessionId: session.sessionId,
       eventName,
@@ -55,10 +43,7 @@ export const createTracker = async ({ websiteId, batcher, visitorId }: TrackerCo
       console.error(
         `[DOEM] Event "${eventName}" is too large to send. Max size is ${MAX_EVENT_SIZE} bytes.`
       );
-      /**
-       * dropped, not queued
-       * still returnthe event so track() always returns TrackEvent
-       */
+      // Dropped, not queued. The event is still returned so track() always returns a TrackEvent.
       return event;
     }
 

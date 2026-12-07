@@ -82,7 +82,7 @@ Each feature is a module with the same layering: routes → controller → servi
 | Visitor ID (localStorage)                                                                                       | `visitor.ts`                      |
 | Session ID and 30-minute inactivity rotation (localStorage)                                                     | `session.ts`                      |
 | IndexedDB schema                                                                                                | `idb.ts`                          |
-| IndexedDB operations (add event, create batch, acknowledge batch, record failure, prune, …)                     | `storage.ts`                      |
+| IndexedDB operations (add event, create batch, acknowledge batch, record failure, prune, …)                     | `storage/`                        |
 | Flush logic: thresholds, timers, worker pool, expiry pruning                                                    | `batcher.ts`                      |
 | HTTP delivery (`fetch` with `keepalive`); classifies errors                                                     | `transport.ts`                    |
 | Retry policy: attempt caps, backoff delay, event TTL                                                            | `retry.ts`                        |

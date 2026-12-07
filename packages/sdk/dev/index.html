@@ -1,0 +1,54 @@
+<!doctype html>
+<!--
+  Manual test page for the SDK. Build first (`pnpm build`), then serve the package folder
+  and open /dev/. Events go to the API at data-api-url (default: http://localhost:3000/api/v1).
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DOEM SDK Test</title>
+
+    <script
+      src="../dist/tracker.js"
+      data-website-id="01a20886-b095-7e0b-8aea-001644c7e034"
+      defer
+    ></script>
+  </head>
+  <body>
+    <h1>DOEM SDK Test</h1>
+    <button data-send="30">Send 30 events</button>
+    <button data-send="10">Send 10 events</button>
+    <button data-send="3">Send 3 events</button>
+  </body>
+  <script>
+    window.addEventListener("DOMContentLoaded", async () => {
+      if (!window.doemReady) {
+        console.error("[DOEM TEST] SDK script failed to load.");
+        return;
+      }
+
+      try {
+        // Pauses here until initialize() finishes
+        const tracker = await window.doemReady;
+        console.log("[DOEM TEST] SDK Ready!", tracker);
+
+        // Track page load
+        tracker.track("page_load");
+
+        for (const button of document.querySelectorAll("[data-send]")) {
+          const count = Number(button.dataset.send);
+
+          button.addEventListener("click", () => {
+            for (let i = 0; i < count; i++) {
+              tracker.track("test_event", { index: i });
+            }
+            console.log(`[DOEM TEST] Sent ${count} events to SDK`);
+          });
+        }
+      } catch (err) {
+        // Runs only if initialize() rejected
+        console.error("[DOEM TEST] Initialization rejected:", err);
+      }
+    });
+  </script>
+</html>

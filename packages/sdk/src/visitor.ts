@@ -1,13 +1,13 @@
+import { readStored, storageKey, writeStored } from "./local-storage";
+
 export const getVisitorId = (websiteId: string): string => {
-  const storageKey = `doem:visitor:${websiteId}`;
+  const key = storageKey("visitor", websiteId);
 
-  const existingVisitorId = localStorage.getItem(storageKey);
-
+  const existingVisitorId = readStored(key);
   if (existingVisitorId) return existingVisitorId;
 
   const visitorId = crypto.randomUUID();
-
-  localStorage.setItem(storageKey, visitorId);
+  writeStored(key, visitorId);
 
   return visitorId;
 };

@@ -1,5 +1,5 @@
-import type { TrackEvent } from "./tracker";
-import type { TrackEventBatchResponse } from "../../shared/src/index";
+import type { TrackEventBatchResponse } from "../../shared/src";
+import type { TrackEvent } from "./types";
 
 interface TransportConfig {
   apiUrl: string;
@@ -26,14 +26,14 @@ export class TransportError extends Error {
 export const createTransport = (config: TransportConfig) => {
   const endpoint = `${config.apiUrl}/events`;
 
-  const send = async (event: TrackEvent[]): Promise<TrackEventBatchResponse> => {
+  const send = async (events: TrackEvent[]): Promise<TrackEventBatchResponse> => {
     const response = await fetch(endpoint, {
       method: "POST",
       keepalive: true,
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ events: event })
+      body: JSON.stringify({ events })
     });
 
     if (!response.ok) {
@@ -43,5 +43,8 @@ export const createTransport = (config: TransportConfig) => {
     }
     return response.json();
   };
+
   return { send };
 };
+
+export type Transport = ReturnType<typeof createTransport>;
