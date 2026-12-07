@@ -13,9 +13,6 @@
     "build": "esbuild src/index.ts --bundle --minify --format=iife --outfile=dist/tracker.js",
     "test": "vitest"
   },
-  "dependencies": {
-    "@doem/shared": "workspace:*"
-  },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "esbuild": "^0.28.2",
