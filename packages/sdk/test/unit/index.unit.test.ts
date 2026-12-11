@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WEBSITE_ID } from "../helpers/events";
 
 const { initialize } = vi.hoisted(() => ({ initialize: vi.fn() }));
 
@@ -20,14 +21,14 @@ const loadEntryPoint = () => import("../../src/index");
 describe("script-tag entry point", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.clearAllMocks();
     initialize.mockReset();
-    initialize.mockResolvedValue(tracker);
+    initialize.mockReturnValue(tracker);
   });
 
   afterEach(() => {
     Reflect.deleteProperty(document, "currentScript");
-    Reflect.deleteProperty(window, "doem");
-    Reflect.deleteProperty(window, "doemReady");
+    Reflect.deleteProperty(globalThis, "doem");
     vi.restoreAllMocks();
   });
 
@@ -50,26 +51,22 @@ describe("script-tag entry point", () => {
     expect(initialize).toHaveBeenCalledWith({ websiteId: "site-1", apiUrl: undefined });
   });
 
-  it("exposes the tracker as window.doem once it is ready", async () => {
+  it("exposes the tracker as a global as soon as the script runs", async () => {
     runningScript({ websiteId: "site-1" });
 
     await loadEntryPoint();
 
-    await expect(window.doemReady).resolves.toBe(tracker);
-    expect(window.doem).toBe(tracker);
+    expect(globalThis.doem).toBe(tracker);
   });
 
-  it("logs an initialization failure and keeps it visible through window.doemReady", async () => {
-    const error = new Error("idb failed");
-    initialize.mockRejectedValue(error);
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    runningScript({ websiteId: "site-1" });
+  it("does not expose a global when initialization throws", async () => {
+    initialize.mockImplementation(() => {
+      throw new Error("[DOEM] websiteId is required");
+    });
+    runningScript();
 
-    await loadEntryPoint();
-
-    await expect(window.doemReady).rejects.toBe(error);
-    expect(consoleError).toHaveBeenCalledWith("[DOEM] Failed to initialize SDK:", error);
-    expect(window.doem).toBeUndefined();
+    await expect(loadEntryPoint()).rejects.toThrow("[DOEM] websiteId is required");
+    expect(globalThis.doem).toBeUndefined();
   });
 
   it("throws when it was not loaded from a script element", async () => {
@@ -77,5 +74,32 @@ describe("script-tag entry point", () => {
 
     await expect(loadEntryPoint()).rejects.toThrow("[DOEM] Unable to identify SDK script element.");
     expect(initialize).not.toHaveBeenCalled();
+  });
+
+  it("replays all Queued before the script loaded", async () => {
+    Reflect.set(globalThis, "doem", {
+      q: [
+        ["trackPageView", []],
+        ["track", ["signup", { plan: "free" }]]
+      ]
+    });
+
+    runningScript({ website_id: "site-1" });
+    await loadEntryPoint();
+
+    expect(tracker.trackPageView).toHaveBeenCalledWith();
+    expect(tracker.track).toHaveBeenCalledWith("signup", { plan: "free" });
+    expect(tracker.trackPageView.mock.invocationCallOrder[0]).toBeLessThan(
+      tracker.track.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("replaces the placeholder with the real tracker", async () => {
+    Reflect.set(globalThis, "doem", { q: [] });
+    runningScript({ websiteId: "site-1" });
+
+    await loadEntryPoint();
+
+    expect(globalThis.doem).toBe(tracker);
   });
 });
