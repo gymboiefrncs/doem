@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WEBSITE_ID } from "../helpers/events";
 
 const { initialize } = vi.hoisted(() => ({ initialize: vi.fn() }));
 
@@ -20,6 +21,7 @@ const loadEntryPoint = () => import("../../src/index");
 describe("script-tag entry point", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.clearAllMocks();
     initialize.mockReset();
     initialize.mockReturnValue(tracker);
   });
@@ -72,5 +74,32 @@ describe("script-tag entry point", () => {
 
     await expect(loadEntryPoint()).rejects.toThrow("[DOEM] Unable to identify SDK script element.");
     expect(initialize).not.toHaveBeenCalled();
+  });
+
+  it("replays all Queued before the script loaded", async () => {
+    Reflect.set(globalThis, "doem", {
+      q: [
+        ["trackPageView", []],
+        ["track", ["signup", { plan: "free" }]]
+      ]
+    });
+
+    runningScript({ website_id: "site-1" });
+    await loadEntryPoint();
+
+    expect(tracker.trackPageView).toHaveBeenCalledWith();
+    expect(tracker.track).toHaveBeenCalledWith("signup", { plan: "free" });
+    expect(tracker.trackPageView.mock.invocationCallOrder[0]).toBeLessThan(
+      tracker.track.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("replaces the placeholder with the real tracker", async () => {
+    Reflect.set(globalThis, "doem", { q: [] });
+    runningScript({ websiteId: "site-1" });
+
+    await loadEntryPoint();
+
+    expect(globalThis.doem).toBe(tracker);
   });
 });
