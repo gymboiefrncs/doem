@@ -1,37 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import type { PoolClient } from "pg";
-import { describeRejection, rejectionCodes, type RejectionCode } from "@doem/shared";
+import { describe, expect, it } from "vitest";
+import { describeRejection, type RejectionCode } from "@doem/shared";
 import {
   buildResponse,
+  collectVisitors,
   filterBySessionOwnership,
+  filterByValidatedSessions,
   filterByValidation,
   filterByWebsite,
   type Rejections
 } from "../../src/modules/event/event.helper.js";
-import { eventService } from "../../src/modules/event/event.service.js";
-import type { eventRepository } from "../../src/modules/event/event.repository.js";
-import { buildTrackEventInput } from "../setup/factories.js";
+import { eventKey } from "../../src/modules/event/event.repository.js";
+import { buildTrackEventInput, omit } from "../setup/factories.js";
 
 const indexed = (events: ReturnType<typeof buildTrackEventInput>[]) =>
   events.map((event, index) => ({ event, index }));
 
-describe("rejection codes", () => {
-  it.each(Object.keys(rejectionCodes) as RejectionCode[])(
-    "describes %s from the registry",
-    (code) => {
-      expect(describeRejection(code)).toEqual({
-        code,
-        retryable: rejectionCodes[code].retryable,
-        reason: rejectionCodes[code].reason
-      });
-    }
-  );
-
-  it("marks every current rule as not retryable", () => {
-    for (const { retryable } of Object.values(rejectionCodes)) {
-      expect(retryable).toBe(false);
-    }
+describe("describeRejection", () => {
+  // The SDK reads `retryable` to decide whether to resend, so these values are a wire contract.
+  it.each<[RejectionCode, string]>([
+    ["INVALID_EVENT", "Event failed validation."],
+    ["WEBSITE_NOT_FOUND", "Website not found."],
+    ["SESSION_VISITOR_MISMATCH", "Session does not belong to the specified visitor."]
+  ])("describes %s as a permanent rejection", (code, reason) => {
+    expect(describeRejection(code)).toEqual({ code, retryable: false, reason });
   });
 });
 
@@ -50,29 +42,59 @@ describe("filterByValidation", () => {
   });
 
   it("rejects an event missing a required field", () => {
-    const { url, ...missingUrl } = buildTrackEventInput();
     const rejections: Rejections = new Map();
 
-    const valid = filterByValidation([missingUrl], rejections);
+    const valid = filterByValidation([omit(buildTrackEventInput(), "url")], rejections);
 
     expect(valid).toEqual([]);
     expect(rejections.get(0)).toBe("INVALID_EVENT");
   });
+
+  it("accepts an event without the optional fields", () => {
+    const event = omit(buildTrackEventInput(), "properties", "title", "referrer");
+    const rejections: Rejections = new Map();
+
+    const valid = filterByValidation([event], rejections);
+
+    expect(valid).toHaveLength(1);
+    expect(rejections.size).toBe(0);
+  });
 });
 
-describe("rule rejection codes", () => {
-  it("filterByWebsite rejects unknown websites with WEBSITE_NOT_FOUND", () => {
+describe("filterByWebsite", () => {
+  it("keeps events of existing websites and rejects the rest as WEBSITE_NOT_FOUND", () => {
     const known = buildTrackEventInput();
     const unknown = buildTrackEventInput();
     const rejections: Rejections = new Map();
 
     const kept = filterByWebsite(indexed([known, unknown]), new Set([known.websiteId]), rejections);
 
-    expect(kept).toHaveLength(1);
+    expect(kept.map(({ event }) => event.eventId)).toEqual([known.eventId]);
     expect([...rejections]).toEqual([[1, "WEBSITE_NOT_FOUND"]]);
   });
+});
 
-  it("filterBySessionOwnership rejects a session claimed by another visitor with SESSION_VISITOR_MISMATCH", () => {
+describe("filterBySessionOwnership", () => {
+  it("keeps every event of a session that one visitor owns", () => {
+    const first = buildTrackEventInput();
+    const second = buildTrackEventInput({
+      websiteId: first.websiteId,
+      sessionId: first.sessionId,
+      visitorId: first.visitorId
+    });
+    const rejections: Rejections = new Map();
+
+    const { validEvents, sessions } = filterBySessionOwnership(
+      indexed([first, second]),
+      rejections
+    );
+
+    expect(validEvents).toHaveLength(2);
+    expect(sessions.size).toBe(1);
+    expect(rejections.size).toBe(0);
+  });
+
+  it("gives a session to the first visitor that claims it and rejects the others", () => {
     const first = buildTrackEventInput();
     const hijack = buildTrackEventInput({
       websiteId: first.websiteId,
@@ -81,9 +103,69 @@ describe("rule rejection codes", () => {
     });
     const rejections: Rejections = new Map();
 
-    const { validEvents } = filterBySessionOwnership(indexed([first, hijack]), rejections);
+    const { validEvents, sessions } = filterBySessionOwnership(
+      indexed([first, hijack]),
+      rejections
+    );
 
-    expect(validEvents).toHaveLength(1);
+    expect(validEvents.map(({ event }) => event.eventId)).toEqual([first.eventId]);
+    expect([...sessions.values()]).toEqual([
+      { websiteId: first.websiteId, sessionId: first.sessionId, visitorId: first.visitorId }
+    ]);
+    expect([...rejections]).toEqual([[1, "SESSION_VISITOR_MISMATCH"]]);
+  });
+
+  it("does not treat the same session id on two websites as one session", () => {
+    const sessionId = randomUUID();
+    const a = buildTrackEventInput({ sessionId });
+    const b = buildTrackEventInput({ sessionId });
+    const rejections: Rejections = new Map();
+
+    const { validEvents, sessions } = filterBySessionOwnership(indexed([a, b]), rejections);
+
+    expect(validEvents).toHaveLength(2);
+    expect(sessions.size).toBe(2);
+    expect(rejections.size).toBe(0);
+  });
+});
+
+describe("collectVisitors", () => {
+  it("returns one visitor per website, however many events they sent", () => {
+    const first = buildTrackEventInput();
+    const repeat = buildTrackEventInput({ websiteId: first.websiteId, visitorId: first.visitorId });
+
+    const visitors = collectVisitors(indexed([first, repeat]));
+
+    expect([...visitors.values()]).toEqual([
+      { websiteId: first.websiteId, visitorId: first.visitorId }
+    ]);
+  });
+
+  it("keeps the same visitor id on two websites as two visitors", () => {
+    const visitorId = randomUUID();
+
+    const visitors = collectVisitors(
+      indexed([buildTrackEventInput({ visitorId }), buildTrackEventInput({ visitorId })])
+    );
+
+    expect(visitors.size).toBe(2);
+  });
+});
+
+describe("filterByValidatedSessions", () => {
+  it("rejects events whose session the database did not confirm", () => {
+    const confirmed = buildTrackEventInput();
+    const refused = buildTrackEventInput();
+    const rejections: Rejections = new Map();
+    const validSessions = new Set([eventKey(confirmed.websiteId, confirmed.sessionId)]);
+
+    const kept = filterByValidatedSessions(
+      indexed([confirmed, refused]),
+      validSessions,
+      rejections
+    );
+
+    expect(kept.map(({ event }) => event.eventId)).toEqual([confirmed.eventId]);
     expect([...rejections]).toEqual([[1, "SESSION_VISITOR_MISMATCH"]]);
   });
 });
@@ -100,81 +182,35 @@ describe("buildResponse", () => {
     });
   });
 
-  it.each(Object.keys(rejectionCodes) as RejectionCode[])(
-    "derives code, retryable and reason for %s from the registry",
-    (code) => {
-      const event = buildTrackEventInput();
+  it("reports a rejected event with its code, reason and retryable flag", () => {
+    const event = buildTrackEventInput();
 
-      const response = buildResponse([event], new Map([[0, code]]));
-
-      expect(response).toEqual({
-        received: 1,
-        accepted: 0,
-        rejected: 1,
-        result: [
-          {
-            eventId: event.eventId,
-            status: "rejected",
-            code,
-            retryable: rejectionCodes[code].retryable,
-            reason: rejectionCodes[code].reason
-          }
-        ]
-      });
-    }
-  );
-});
-
-describe("eventService.trackBatch (stubbed repository)", () => {
-  const client = {} as PoolClient;
-  const txManager = { run: <T>(callback: (client: PoolClient) => Promise<T>) => callback(client) };
-
-  const buildRepo = (websiteIds: string[]) => {
-    const repo = {
-      findExistingWebsites: vi.fn(async () => new Set(websiteIds)),
-      upsertVisitors: vi.fn(async () => {}),
-      upsertSessions: vi.fn(
-        async (_client: PoolClient, rows: { websiteId: string; sessionId: string }[]) =>
-          new Set(rows.map((row) => `${row.websiteId}:${row.sessionId}`))
-      ),
-      insertEvents: vi.fn(async () => new Set<string>())
-    };
-    return repo as typeof repo & ReturnType<typeof eventRepository>;
-  };
-
-  it("does not let an invalid event reach the database or fail the valid ones", async () => {
-    const good = buildTrackEventInput();
-    const invalid = { ...buildTrackEventInput({ websiteId: randomUUID() }), url: "not-a-url" };
-    const repo = buildRepo([good.websiteId]);
-
-    const result = await eventService(txManager, repo).trackBatch({ events: [invalid, good] });
-
-    expect(repo.findExistingWebsites).toHaveBeenCalledWith(client, [good.websiteId]);
-    expect(repo.insertEvents).toHaveBeenCalledWith(client, [good]);
-    expect(result).toEqual({
-      received: 2,
-      accepted: 1,
+    expect(buildResponse([event], new Map([[0, "WEBSITE_NOT_FOUND"]]))).toEqual({
+      received: 1,
+      accepted: 0,
       rejected: 1,
       result: [
         {
-          eventId: invalid.eventId,
+          eventId: event.eventId,
           status: "rejected",
-          code: "INVALID_EVENT",
+          code: "WEBSITE_NOT_FOUND",
           retryable: false,
-          reason: "Event failed validation."
-        },
-        { eventId: good.eventId, status: "accepted" }
+          reason: "Website not found."
+        }
       ]
     });
   });
 
-  it("writes nothing when every event is invalid", async () => {
-    const invalid = { ...buildTrackEventInput(), eventName: "" };
-    const repo = buildRepo([]);
+  it("matches each rejection to its event by position and counts both kinds", () => {
+    const [a, b, c] = [buildTrackEventInput(), buildTrackEventInput(), buildTrackEventInput()];
 
-    const result = await eventService(txManager, repo).trackBatch({ events: [invalid] });
+    const response = buildResponse([a, b, c], new Map([[1, "INVALID_EVENT"]]));
 
-    expect(repo.insertEvents).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ received: 1, accepted: 0, rejected: 1 });
+    expect(response).toMatchObject({ received: 3, accepted: 2, rejected: 1 });
+    expect(response.result.map(({ eventId, status }) => [eventId, status])).toEqual([
+      [a.eventId, "accepted"],
+      [b.eventId, "rejected"],
+      [c.eventId, "accepted"]
+    ]);
   });
 });

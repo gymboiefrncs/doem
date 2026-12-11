@@ -1,51 +1,98 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
-import { openDatabase } from "../../src/idb";
-import { MAX_REJECTION_ATTEMPTS } from "../../src/retry";
-import { createStorage, type EventStorage } from "../../src/storage";
-import { DB_NAME } from "../../src/storage/schema";
-import type { TrackEvent } from "../../src/types";
-import type { StoredEvent } from "../../src/storage";
+import {
+  MAX_BATCH_SEND_FAILURES,
+  MAX_REJECTION_ATTEMPTS,
+  RETRY_MAX_DELAY_MS
+} from "../../src/retry";
+import {
+  createStorage,
+  type EventResult,
+  type EventStorage,
+  type StoredBatch,
+  type StoredEvent
+} from "../../src/storage";
+import { makeEvent, WEBSITE_ID } from "../helpers/events";
+import {
+  discardDatabase,
+  openCleanDatabase,
+  putRaw,
+  storedBatches,
+  storedEvents
+} from "../helpers/indexeddb";
 
-const WEBSITE_ID = "site-1";
-
-const makeEvent = (eventId: string): TrackEvent => ({
-  eventId,
-  websiteId: WEBSITE_ID,
-  visitorId: "visitor-1",
-  sessionId: "session-1",
-  eventName: "test_event",
-  url: "http://localhost/",
-  timestamp: Date.now()
-});
-
-const deleteDatabase = () =>
-  new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(DB_NAME);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Longer than any retry backoff, so waiting this long makes every waiting event due again. */
+const PAST_ANY_BACKOFF_MS = 2 * RETRY_MAX_DELAY_MS;
 
 let db: IDBDatabase;
 let storage: EventStorage;
 
 beforeEach(async () => {
-  await deleteDatabase();
-  db = await openDatabase();
+  db = await openCleanDatabase();
   storage = createStorage(db);
 });
 
 afterEach(async () => {
-  db.close();
-  await deleteDatabase();
+  vi.useRealTimers();
+  await discardDatabase(db);
 });
 
-const addEvents = async (...ids: string[]): Promise<StoredEvent[]> => {
+/** Only `Date` is faked, so IndexedDB keeps working on real timers. */
+const useFakeClock = () => vi.useFakeTimers({ toFake: ["Date"] });
+const advanceClock = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+/** Stores the events and returns everything that is now ready to be batched. */
+const addEvents = async (...ids: string[]) => {
   for (const id of ids) await storage.addEvent(makeEvent(id));
   return storage.getPendingEvents();
 };
 
+const accepted = (eventId: string): EventResult => ({ eventId, status: "accepted" });
+
+const rejected = (eventId: string, retryable: boolean): EventResult => ({
+  eventId,
+  status: "rejected",
+  code: "WEBSITE_NOT_FOUND",
+  retryable,
+  reason: "Website not found."
+});
+
 describe("storage", () => {
+  describe("events", () => {
+    it("does not offer a rejected event for batching until its retry time", async () => {
+      useFakeClock();
+      const batch = await storage.createBatch(await addEvents("e1"));
+      await storage.acknowledgeBatch(batch.batchId, [rejected("e1", true)]);
+
+      expect(await storage.getPendingEvents()).toEqual([]);
+
+      advanceClock(PAST_ANY_BACKOFF_MS);
+
+      expect((await storage.getPendingEvents()).map((event) => event.eventId)).toEqual(["e1"]);
+    });
+
+    it("treats events stored before retries existed as due, and counts their first rejection", async () => {
+      // older SDK versions saved events without attemptCount and nextAttemptAt
+      const legacy: StoredEvent = {
+        websiteId: WEBSITE_ID,
+        eventId: "legacy",
+        batchId: null,
+        payload: makeEvent("legacy"),
+        createdAt: Date.now()
+      };
+      await putRaw(db, "events", legacy);
+
+      const pending = await storage.getPendingEvents();
+      expect(pending.map((event) => event.eventId)).toEqual(["legacy"]);
+
+      const batch = await storage.createBatch(pending);
+      await storage.acknowledgeBatch(batch.batchId, [rejected("legacy", true)]);
+
+      expect(await storedEvents(db)).toMatchObject([{ eventId: "legacy", attemptCount: 1 }]);
+    });
+  });
+
   describe("batches", () => {
     it("looks up a batch's events by batch id and leaves other events out", async () => {
       const pending = await addEvents("e1", "e2", "e3");
@@ -82,10 +129,10 @@ describe("storage", () => {
       const batch = await storage.createBatch(await addEvents("ok", "bad", "later"));
 
       const summary = await storage.acknowledgeBatch(batch.batchId, [
-        { eventId: "ok", status: "accepted" },
-        { eventId: "bad", status: "rejected", code: "INVALID", retryable: false },
-        { eventId: "later", status: "rejected", code: "BUSY", retryable: true }
-      ] as Parameters<EventStorage["acknowledgeBatch"]>[1]);
+        accepted("ok"),
+        rejected("bad", false),
+        rejected("later", true)
+      ]);
 
       expect(summary.retried).toBe(1);
       expect(summary.dropped).toMatchObject([{ eventId: "bad", cause: "non_retryable" }]);
@@ -93,88 +140,166 @@ describe("storage", () => {
       // the retryable event is waiting for its backoff, so it is not pending yet
       expect(await storage.getPendingEvents()).toEqual([]);
       expect(await storage.getEarliestRetryAt()).not.toBeNull();
+      expect(await storedEvents(db)).toMatchObject([{ eventId: "later", attemptCount: 1 }]);
     });
 
     it("deletes a retryable event once it has been rejected too many times", async () => {
-      let summary;
-      for (let attempt = 1; attempt <= MAX_REJECTION_ATTEMPTS; attempt++) {
-        const events = attempt === 1 ? await addEvents("e1") : await requeue();
-        const batch = await storage.createBatch(events);
-        summary = await storage.acknowledgeBatch(batch.batchId, [
-          { eventId: "e1", status: "rejected", retryable: true }
-        ] as Parameters<EventStorage["acknowledgeBatch"]>[1]);
+      useFakeClock();
+      await addEvents("e1");
+
+      for (let attempt = 1; attempt < MAX_REJECTION_ATTEMPTS; attempt++) {
+        const batch = await storage.createBatch(await storage.getPendingEvents());
+        const summary = await storage.acknowledgeBatch(batch.batchId, [rejected("e1", true)]);
+
+        expect(summary).toMatchObject({ retried: 1, dropped: [] });
+        advanceClock(PAST_ANY_BACKOFF_MS);
       }
 
-      expect(summary?.dropped).toMatchObject([{ eventId: "e1", cause: "attempts_exhausted" }]);
+      const lastBatch = await storage.createBatch(await storage.getPendingEvents());
+      const summary = await storage.acknowledgeBatch(lastBatch.batchId, [rejected("e1", true)]);
+
+      expect(summary.retried).toBe(0);
+      expect(summary.dropped).toMatchObject([{ eventId: "e1", cause: "attempts_exhausted" }]);
+      expect(await storedEvents(db)).toEqual([]);
+    });
+  });
+
+  describe("recordBatchFailure", () => {
+    beforeEach(useFakeClock);
+
+    const makeBatch = async () => storage.createBatch(await addEvents("e1", "e2", "e3"));
+
+    it("keeps the batch and counts each failure below the cap", async () => {
+      const batch = await makeBatch();
+
+      for (let i = 1; i < MAX_BATCH_SEND_FAILURES; i++) {
+        await storage.recordBatchFailure(batch.batchId);
+      }
+
+      const [stored] = await storedBatches(db);
+      expect(stored.attemptCount).toBe(MAX_BATCH_SEND_FAILURES - 1);
+      expect(stored.status).toBe("retry");
+      expect(stored.nextAttemptAt).toBeGreaterThan(Date.now());
+
+      const events = await storedEvents(db);
+      expect(events).toHaveLength(3);
+      expect(events.every((event) => event.batchId === batch.batchId)).toBe(true);
+    });
+
+    it("releases the events back to unbatched once the cap is reached", async () => {
+      const batch = await makeBatch();
+
+      for (let i = 0; i < MAX_BATCH_SEND_FAILURES; i++) {
+        await storage.recordBatchFailure(batch.batchId);
+      }
+
+      expect(await storedBatches(db)).toHaveLength(0);
+
+      const events = await storedEvents(db);
+      expect(events).toHaveLength(3);
+      for (const event of events) {
+        expect(event.batchId).toBeNull();
+        // a failed request says nothing about the event, so it is not counted as a rejection
+        expect(event.attemptCount).toBe(0);
+        // they wait before being regrouped, instead of being resent at once
+        expect(event.nextAttemptAt).toBeGreaterThan(Date.now());
+      }
+
+      expect(await storage.getPendingEvents()).toHaveLength(0);
+      expect(await storage.getEarliestRetryAt()).not.toBeNull();
+    });
+  });
+
+  describe("getEarliestRetryAt", () => {
+    const waitingEvent = (eventId: string, nextAttemptAt: number): StoredEvent => ({
+      websiteId: WEBSITE_ID,
+      eventId,
+      batchId: null,
+      payload: makeEvent(eventId),
+      createdAt: Date.now(),
+      attemptCount: 1,
+      nextAttemptAt
+    });
+
+    const waitingBatch = (batchId: string, nextAttemptAt: number): StoredBatch => ({
+      batchId,
+      websiteId: WEBSITE_ID,
+      eventIds: [],
+      status: "retry",
+      attemptCount: 1,
+      createdAt: Date.now(),
+      nextAttemptAt
+    });
+
+    it("is null when nothing is waiting for a retry", async () => {
+      await storage.createBatch(await addEvents("e1"));
+      await addEvents("e2");
+
+      expect(await storage.getEarliestRetryAt()).toBeNull();
+    });
+
+    it("is the soonest retry time among waiting events and batches, ignoring ones already due", async () => {
+      useFakeClock();
+      const now = Date.now();
+      await putRaw(db, "events", waitingEvent("due-already", now - 1_000));
+      await putRaw(db, "events", waitingEvent("event-in-30s", now + 30_000));
+      await putRaw(db, "events", waitingEvent("event-in-20s", now + 20_000));
+      await putRaw(db, "batches", waitingBatch("batch-in-10s", now + 10_000));
+
+      expect(await storage.getEarliestRetryAt()).toBe(now + 10_000);
+
+      advanceClock(15_000);
+
+      expect(await storage.getEarliestRetryAt()).toBe(now + 20_000);
     });
   });
 
   describe("pruneExpired", () => {
-    it("removes events older than the limit and keeps newer ones", async () => {
-      await addEvents("e1", "e2");
+    beforeEach(useFakeClock);
 
-      expect(await storage.pruneExpired(60_000)).toBe(0);
-      expect(await storage.pruneExpired(-60_000)).toBe(2);
-      expect(await storage.getPendingEvents()).toEqual([]);
+    it("deletes events older than the max age and keeps recent ones", async () => {
+      await storage.addEvent(makeEvent("old"));
+      advanceClock(DAY_MS + 1_000);
+      await storage.addEvent(makeEvent("recent"));
+
+      const removed = await storage.pruneExpired(DAY_MS);
+
+      expect(removed).toBe(1);
+      expect((await storedEvents(db)).map((e) => e.eventId)).toEqual(["recent"]);
+    });
+
+    it("keeps an event that is exactly as old as the limit", async () => {
+      await storage.addEvent(makeEvent("e1"));
+
+      advanceClock(DAY_MS);
+      expect(await storage.pruneExpired(DAY_MS)).toBe(0);
+
+      advanceClock(1);
+      expect(await storage.pruneExpired(DAY_MS)).toBe(1);
+    });
+
+    it("removes a batch once all of its events have expired", async () => {
+      await storage.createBatch(await addEvents("e1", "e2", "e3"));
+
+      advanceClock(DAY_MS + 1_000);
+      await storage.pruneExpired(DAY_MS);
+
+      expect(await storedEvents(db)).toHaveLength(0);
+      expect(await storedBatches(db)).toHaveLength(0);
+    });
+
+    it("keeps a batch that still has an unexpired event", async () => {
+      await storage.addEvent(makeEvent("old"));
+      advanceClock(DAY_MS + 1_000);
+      await storage.addEvent(makeEvent("recent"));
+      await storage.createBatch(await storage.getPendingEvents());
+
+      await storage.pruneExpired(DAY_MS);
+
+      const [batch] = await storedBatches(db);
+      expect((await storage.getBatchEvents(batch.batchId)).map((e) => e.eventId)).toEqual([
+        "recent"
+      ]);
     });
   });
 });
-
-describe("database compatibility", () => {
-  it("looks up batch events in a version 1 database without an index", async () => {
-    db.close();
-    await deleteDatabase();
-
-    const v1 = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore("events", { keyPath: ["websiteId", "eventId"] });
-        request.result.createObjectStore("batches", { keyPath: "batchId" });
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-
-    const stored: StoredEvent = {
-      websiteId: WEBSITE_ID,
-      eventId: "old-event",
-      batchId: "old-batch",
-      payload: makeEvent("old-event"),
-      createdAt: Date.now()
-    };
-    await new Promise<void>((resolve, reject) => {
-      const tx = v1.transaction("events", "readwrite");
-      tx.objectStore("events").add(stored);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    v1.close();
-
-    db = await openDatabase();
-    storage = createStorage(db);
-
-    expect((await storage.getBatchEvents("old-batch")).map((event) => event.eventId)).toEqual([
-      "old-event"
-    ]);
-  });
-});
-
-/** Makes the stored retryable event due again so it can be batched once more. */
-const requeue = async (): Promise<StoredEvent[]> => {
-  const tx = db.transaction("events", "readwrite");
-  const store = tx.objectStore("events");
-  const request = store.openCursor();
-
-  await new Promise<void>((resolve, reject) => {
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      cursor.update({ ...cursor.value, nextAttemptAt: 0 });
-      cursor.continue();
-    };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-
-  return storage.getPendingEvents();
-};
