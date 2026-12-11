@@ -57,27 +57,42 @@ const recoverAndFlush = async (storage: EventStorage, batcher: Batcher) => {
   }
 };
 
-export const initialize = async (config: DoemConfig) => {
+export const initialize = (config: DoemConfig) => {
   const { websiteId, apiUrl = DEFAULT_URL } = config;
   if (!websiteId) {
     throw new Error("[DOEM] websiteId is required");
   }
 
-  const db = await openDatabase();
   const visitorId = getVisitorId(websiteId);
   const transport = createTransport({ apiUrl });
-  const storage = createStorage(db);
-  const batcher = createBatcher(storage, transport);
+
+  const ready = openDatabase()
+    .then((db) => {
+      const storage = createStorage(db);
+      const batcher = createBatcher(storage, transport);
+      void recoverAndFlush(storage, batcher);
+      return batcher;
+    })
+    .catch((error) => {
+      console.error("[DOEM] Failed to initialize SDK", error);
+      return null;
+    });
+
+  /**
+   * The real batcher only exists once the database has opened, but the tracker and the
+   * page-exit listeners need one right away. This proxy waits for the real batcher,
+   * then forwards the call to it.
+   */
+  const batcher: Batcher = {
+    addEvent: async (event) => (await ready)?.addEvent(event),
+    flush: async () => (await ready)?.flush()
+  };
 
   const tracker = createTracker({ websiteId, batcher, visitorId });
-
-  const stopFlushingOnExit = flushOnPageExit(batcher);
-
-  void recoverAndFlush(storage, batcher);
 
   return {
     track: tracker.track,
     trackPageView: tracker.trackPageView,
-    destroy: stopFlushingOnExit
+    destroy: flushOnPageExit(batcher)
   };
 };

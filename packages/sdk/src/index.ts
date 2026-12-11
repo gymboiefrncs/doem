@@ -16,11 +16,4 @@ if (!(script instanceof HTMLScriptElement)) {
 
 const { websiteId, apiUrl } = script.dataset;
 
-window.doemReady = initialize({ websiteId, apiUrl }).then((tracker) => {
-  window.doem = tracker;
-  return tracker;
-});
-
-window.doemReady.catch((error: unknown) => {
-  console.error("[DOEM] Failed to initialize SDK:", error);
-});
+globalThis.doem = initialize({ websiteId, apiUrl });
