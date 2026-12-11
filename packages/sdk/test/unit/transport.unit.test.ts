@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TrackEvent } from "../../src/types";
 import { createTransport, TransportError } from "../../src/transport";
+import { errorResponse, jsonResponse } from "../helpers/http";
 
 const apiUrl = "http://localhost:3000/api/v1";
 
@@ -20,6 +21,7 @@ const event: TrackEvent = {
 
 describe("createTransport", () => {
   const fetchMock = vi.fn();
+  const transport = createTransport({ apiUrl });
 
   beforeEach(() => {
     fetchMock.mockReset();
@@ -31,52 +33,47 @@ describe("createTransport", () => {
   });
 
   it("POSTs events as JSON to the events endpoint", async () => {
-    const events = [event];
+    fetchMock.mockResolvedValue(jsonResponse({ result: [] }));
 
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: vi.fn().mockResolvedValue({
-        received: 1,
-        accepted: 1,
-        rejected: 0,
-        result: [{ eventId: event.eventId, status: "accepted" }]
-      })
-    });
-
-    const transport = createTransport({ apiUrl });
-
-    await transport.send(events);
+    await transport.send([event]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(`${apiUrl}/events`, {
       method: "POST",
       keepalive: true,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ events })
+      body: JSON.stringify({ events: [event] })
     });
   });
 
-  it("throws with the status code when the server responds with an error", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 500,
-      text: vi.fn().mockResolvedValue("Internal server error")
-    });
+  it("returns the backend's per-event results", async () => {
+    const body = {
+      received: 1,
+      accepted: 1,
+      rejected: 0,
+      result: [{ eventId: event.eventId, status: "accepted" }]
+    };
+    fetchMock.mockResolvedValue(jsonResponse(body));
 
-    const transport = createTransport({ apiUrl });
+    await expect(transport.send([event])).resolves.toEqual(body);
+  });
+
+  it("throws with the status code and body when the server responds with an error", async () => {
+    fetchMock.mockResolvedValue(errorResponse(500, "Internal server error"));
 
     await expect(transport.send([event])).rejects.toThrow(
       "Failed to send batch: 500 - Internal server error"
     );
   });
 
-  it("rejects when the network request fails", async () => {
-    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+  it("passes a network failure through as it is, not as a TransportError", async () => {
+    const networkError = new TypeError("fetch failed");
+    fetchMock.mockRejectedValue(networkError);
 
-    const transport = createTransport({ apiUrl });
+    const error = await transport.send([event]).catch((e: unknown) => e);
 
-    await expect(transport.send([event])).rejects.toThrow("fetch failed");
+    expect(error).toBe(networkError);
+    expect(error).not.toBeInstanceOf(TransportError);
   });
 
   it.each([
@@ -92,26 +89,12 @@ describe("createTransport", () => {
     [502, false],
     [503, false]
   ])("marks a %i response as permanent: %s", async (status, isPermanent) => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status,
-      text: vi.fn().mockResolvedValue("nope")
-    });
+    fetchMock.mockResolvedValue(errorResponse(status));
 
-    const transport = createTransport({ apiUrl });
     const error = await transport.send([event]).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(TransportError);
     expect((error as TransportError).status).toBe(status);
     expect((error as TransportError).isPermanent).toBe(isPermanent);
-  });
-
-  it("does not throw a TransportError for a network failure", async () => {
-    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-
-    const transport = createTransport({ apiUrl });
-    const error = await transport.send([event]).catch((e: unknown) => e);
-
-    expect(error).not.toBeInstanceOf(TransportError);
   });
 });

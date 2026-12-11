@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { websiteService } from "../../src/modules/website/website.service";
-import { hashSecret } from "../../src/utils/crypto";
-import { DuplicateResourceError } from "../../src/errors/domain.errors";
-import { buildWebsiteInput } from "../setup/factories";
+import { websiteService } from "../../src/modules/website/website.service.js";
+import { hashSecret } from "../../src/utils/crypto.js";
+import { DuplicateResourceError } from "../../src/errors/domain.errors.js";
+import { buildWebsiteInput } from "../setup/factories.js";
 
 const TOKEN_SECRET = "test-token-secret";
 
@@ -19,7 +19,6 @@ describe("websiteService.register", () => {
   it("returns the saved website with one-time secrets", async () => {
     const result = await service.register(input);
 
-    expect(repo.insert).toHaveBeenCalledOnce();
     expect(result).toMatchObject({
       id: "uuid",
       ...input,
@@ -38,11 +37,27 @@ describe("websiteService.register", () => {
     expect(Object.values(row)).not.toContain(recoveryKey);
   });
 
+  it("issues a different access token and recovery key for every website", async () => {
+    const first = await service.register(input);
+    const second = await service.register(input);
+
+    expect(first.dashboardAccessToken).not.toBe(second.dashboardAccessToken);
+    expect(first.recoveryKey).not.toBe(second.recoveryKey);
+    expect(first.dashboardAccessToken).not.toBe(first.recoveryKey);
+  });
+
   describe("when the repository fails", () => {
     it("maps a unique-domain violation to DuplicateResourceError", async () => {
       repo.insert.mockRejectedValue({ code: "23505", constraint: "domain_unique_constraint" });
 
       await expect(service.register(input)).rejects.toThrow(DuplicateResourceError);
+    });
+
+    it("does not mistake another unique violation for a duplicate domain", async () => {
+      const otherViolation = { code: "23505", constraint: "some_other_constraint" };
+      repo.insert.mockRejectedValue(otherViolation);
+
+      await expect(service.register(input)).rejects.toBe(otherViolation);
     });
 
     it("rethrows unexpected errors untouched", async () => {

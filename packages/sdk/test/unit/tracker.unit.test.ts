@@ -10,8 +10,6 @@ vi.mock("../../src/session", () => ({
   getOrCreateSession: vi.fn(() => ({ sessionId: "mock-session-id", lastActivity: 0 }))
 }));
 
-vi.mock("../../src/storage", () => ({ createStorage: vi.fn(() => {}) }));
-
 const config = {
   websiteId: "test-website-id",
   batcher: { addEvent } as unknown as ReturnType<typeof createBatcher>,
@@ -37,14 +35,8 @@ describe("createTracker", () => {
   });
 
   describe("track", () => {
-    it("exposes a track and trackPageView function", async () => {
-      const tracker = await createTracker(config);
-      expect(tracker).toHaveProperty("track");
-      expect(tracker).toHaveProperty("trackPageView");
-    });
-
-    it("builds a complete event from the current page state", async () => {
-      const tracker = await createTracker(config);
+    it("builds a complete event from the current page state", () => {
+      const tracker = createTracker(config);
 
       const event = tracker.track("button_click", { plan: "pro" });
 
@@ -62,8 +54,8 @@ describe("createTracker", () => {
       });
     });
 
-    it("adds the same event it returns through the batcher", async () => {
-      const tracker = await createTracker(config);
+    it("adds the same event it returns through the batcher", () => {
+      const tracker = createTracker(config);
 
       const event = tracker.track("button_click", { plan: "pro" });
 
@@ -71,9 +63,9 @@ describe("createTracker", () => {
       expect(addEvent).toHaveBeenCalledWith(event);
     });
 
-    it("includes the referrer when the document has one", async () => {
+    it("includes the referrer when the document has one", () => {
       vi.spyOn(document, "referrer", "get").mockReturnValue("https://example.com/");
-      const tracker = await createTracker(config);
+      const tracker = createTracker(config);
 
       const event = tracker.track("page_view");
 
@@ -84,7 +76,7 @@ describe("createTracker", () => {
       const error = new Error("boom");
       addEvent.mockRejectedValueOnce(error);
       const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      const tracker = await createTracker(config);
+      const tracker = createTracker(config);
 
       const event = tracker.track("button_click");
       await vi.advanceTimersByTimeAsync(0);
@@ -93,21 +85,47 @@ describe("createTracker", () => {
       expect(consoleError).toHaveBeenCalledWith("[DOEM] Failed to add event to batcher:", error);
     });
 
-    it("does not send an event larger than the max size", async () => {
-      const tracker = await createTracker(config);
-      tracker.track("big", { data: "x".repeat(10 * 1024) });
+    it("returns but does not send an event larger than the max size", () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const tracker = createTracker(config);
 
+      const event = tracker.track("big", { data: "x".repeat(10 * 1024) });
+
+      expect(event.eventName).toBe("big");
       expect(addEvent).not.toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("too large"));
     });
 
-    it("does not send an event that cannot be serialized", async () => {
-      const tracker = await createTracker(config);
+    it("returns but does not send an event that cannot be serialized", () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const tracker = createTracker(config);
       const circular: Record<string, unknown> = {};
       circular.self = circular;
 
-      tracker.track("circular", circular);
+      const event = tracker.track("circular", circular);
 
+      expect(event.eventName).toBe("circular");
       expect(addEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("trackPageView", () => {
+    it("tracks a page_view event with the given properties", () => {
+      const tracker = createTracker(config);
+
+      const event = tracker.trackPageView({ path: "/pricing" });
+
+      expect(event).toMatchObject({ eventName: "page_view", properties: { path: "/pricing" } });
+      expect(addEvent).toHaveBeenCalledWith(event);
+    });
+
+    it("works without properties", () => {
+      const tracker = createTracker(config);
+
+      const event = tracker.trackPageView();
+
+      expect(event.eventName).toBe("page_view");
+      expect(event.properties).toBeUndefined();
     });
   });
 });
