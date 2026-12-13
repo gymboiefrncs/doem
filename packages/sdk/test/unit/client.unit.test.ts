@@ -8,11 +8,11 @@ import { createTracker } from "../../src/tracker";
 import { createTransport } from "../../src/transport";
 import type { TrackEvent } from "../../src/types";
 
-const { resetSendingBatch, batcher, track, trackPageView } = vi.hoisted(() => ({
+const { resetSendingBatch, batcher, track, pageView } = vi.hoisted(() => ({
   resetSendingBatch: vi.fn(),
   batcher: { addEvent: vi.fn(), flush: vi.fn() },
   track: vi.fn(),
-  trackPageView: vi.fn()
+  pageView: vi.fn()
 }));
 
 vi.mock("../../src/idb", () => ({
@@ -36,8 +36,9 @@ vi.mock("../../src/visitor", () => ({
 }));
 
 vi.mock("../../src/tracker", () => ({
-  createTracker: vi.fn().mockReturnValue({ track, trackPageView })
+  createTracker: vi.fn().mockReturnValue({ track, pageView })
 }));
+
 type Client = ReturnType<typeof initialize>;
 
 /** Lets pending promise callbacks run, so "was not called" checks mean something. */
@@ -91,7 +92,7 @@ describe("initialize", () => {
       visitorId: "mock-visitor-id",
       batcher: { addEvent: expect.any(Function), flush: expect.any(Function) }
     });
-    expect(client).toEqual({ track, trackPageView, destroy: expect.any(Function) });
+    expect(client).toEqual({ track, destroy: expect.any(Function) });
     expect(createStorage).not.toHaveBeenCalled();
   });
 

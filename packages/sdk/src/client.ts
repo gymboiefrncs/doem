@@ -1,5 +1,6 @@
 import { createBatcher, type Batcher } from "./batcher";
 import { openDatabase } from "./idb";
+import { trackPageViews } from "./pageviews";
 import { createStorage, type EventStorage } from "./storage";
 import { createTracker } from "./tracker";
 import { createTransport } from "./transport";
@@ -89,10 +90,14 @@ export const initialize = (config: DoemConfig) => {
   };
 
   const tracker = createTracker({ websiteId, batcher, visitorId });
+  const stopPageViews = trackPageViews(tracker.pageView);
+  const stopExitFlush = flushOnPageExit(batcher);
 
   return {
     track: tracker.track,
-    trackPageView: tracker.trackPageView,
-    destroy: flushOnPageExit(batcher)
+    destroy: () => {
+      stopPageViews();
+      stopExitFlush();
+    }
   };
 };

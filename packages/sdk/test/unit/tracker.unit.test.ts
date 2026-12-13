@@ -108,24 +108,4 @@ describe("createTracker", () => {
       expect(addEvent).not.toHaveBeenCalled();
     });
   });
-
-  describe("trackPageView", () => {
-    it("tracks a page_view event with the given properties", () => {
-      const tracker = createTracker(config);
-
-      const event = tracker.trackPageView({ path: "/pricing" });
-
-      expect(event).toMatchObject({ eventName: "page_view", properties: { path: "/pricing" } });
-      expect(addEvent).toHaveBeenCalledWith(event);
-    });
-
-    it("works without properties", () => {
-      const tracker = createTracker(config);
-
-      const event = tracker.trackPageView();
-
-      expect(event.eventName).toBe("page_view");
-      expect(event.properties).toBeUndefined();
-    });
-  });
 });

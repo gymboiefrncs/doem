@@ -79,19 +79,17 @@ describe("script-tag entry point", () => {
   it("replays all Queued before the script loaded", async () => {
     Reflect.set(globalThis, "doem", {
       q: [
-        ["trackPageView", []],
-        ["track", ["signup", { plan: "free" }]]
+        ["purchase", { plan: "pro", amount: 100 }],
+        ["signup", { plan: "free" }]
       ]
     });
 
     runningScript({ website_id: "site-1" });
     await loadEntryPoint();
 
-    expect(tracker.trackPageView).toHaveBeenCalledWith();
-    expect(tracker.track).toHaveBeenCalledWith("signup", { plan: "free" });
-    expect(tracker.trackPageView.mock.invocationCallOrder[0]).toBeLessThan(
-      tracker.track.mock.invocationCallOrder[0]
-    );
+    expect(tracker.track).toHaveBeenCalledTimes(2);
+    expect(tracker.track).toHaveBeenNthCalledWith(1, "purchase", { plan: "pro", amount: 100 });
+    expect(tracker.track).toHaveBeenNthCalledWith(2, "signup", { plan: "free" });
   });
 
   it("replaces the placeholder with the real tracker", async () => {
