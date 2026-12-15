@@ -1,0 +1,8 @@
+<script>
+  globalThis.doem = globalThis.doem || {
+    q: [],
+    track(...args) {this.q.push(args)}
+  }
+</script>
+
+<script async src="replace this with deployed domain" data-website-id="website uuid"></script>
