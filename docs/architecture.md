@@ -2,7 +2,9 @@
 
 ## Overview
 
-DOEM is a website analytics system. You install a small JavaScript tracker on yourr site. The tracker records page views and custom events in the visitor's browser, batches them, and sends them to a backend that stores them in PostgreSQL.
+DOEM is a website analytics system. You install a small JavaScript tracker on your site. The tracker records page views and custom events in the visitor's browser, batches them, and sends them to a backend that stores them in PostgreSQL.
+
+How to install and call the tracker is covered in [`sdk-usage.md`](./sdk-usage.md). This document explains how it works.
 
 **Non-goals**
 
@@ -11,25 +13,29 @@ DOEM is a website analytics system. You install a small JavaScript tracker on yo
 
 ### What exists today
 
-| Area                                                                                                  | Status on this branch                                                                     |
-| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Website registration (`POST /api/v1/websites`)                                                        | Implemented                                                                               |
-| Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                      | Implemented                                                                               |
-| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, and expiry | Implemented                                                                               |
-| Analytics read endpoints and dashboard                                                                | **Not implemented**                                                                       |
-| Dashboard authentication and credential recovery                                                      | **Not implemented** (credentials are generated and stored, but nothing verifies them yet) |
-| Rate limiting and ingestion abuse protection                                                          | **Not implemented**                                                                       |
+| Area                                                                                                                                                                         | Status on this branch                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Website registration (`POST /api/v1/websites`)                                                                                                                               | Implemented                                                                               |
+| Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                                                                                             | Implemented                                                                               |
+| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, expiry and a storage cap, automatic page views, global `doem` with loader snippet | Implemented                                                                               |
+| Analytics read endpoints and dashboard                                                                                                                                       | **Not implemented**                                                                       |
+| Dashboard authentication and credential recovery                                                                                                                             | **Not implemented** (credentials are generated and stored, but nothing verifies them yet) |
+| Rate limiting and ingestion abuse protection                                                                                                                                 | **Not implemented**                                                                       |
 
 ### System diagram
 
 ```mermaid
 flowchart LR
     subgraph Browser["Customer website (browser)"]
-        T["Tracker<br/>track / trackPageView"]
+        S["Loader snippet<br/>queues early doem.track calls"]
+        PV["Page views<br/>load, pushState, popstate"]
+        T["Tracker<br/>track / pageView"]
         B[Batcher]
         IDB[("IndexedDB<br/>events + batches")]
         LS[("localStorage<br/>visitor + session IDs")]
         TR[Transport]
+        S -- "replayed when the SDK loads" --> T
+        PV --> T
         T --> LS
         T --> B
         B <--> IDB
@@ -49,12 +55,12 @@ flowchart LR
 
 DOEM is a pnpm monorepo: one app and two packages.
 
-| Path              | Responsibility                                                                                                                         |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/backend`    | Fastify HTTP API, PostgreSQL access, migrations, tests.                                                                                |
-| `packages/sdk`    | Browser tracker, bundled to a single IIFE (`dist/tracker.js`) with esbuild.                                                            |
-| `packages/shared` | Zod schemas and inferred types for API request and response contracts.                                                                 |
-| `docs/`           | `architecture.md` (this file), `database.md` (full schema reference), `limitations.md` (known limitations), `adr/` (decision records). |
+| Path              | Responsibility                                                                                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/backend`    | Fastify HTTP API, PostgreSQL access, migrations, tests.                                                                                                                                   |
+| `packages/sdk`    | Browser tracker, bundled to a single IIFE (`dist/tracker.js`) with esbuild.                                                                                                               |
+| `packages/shared` | Zod schemas and inferred types for API request and response contracts.                                                                                                                    |
+| `docs/`           | `architecture.md` (this file), `sdk-usage.md` (installing and using the tracker), `database.md` (full schema reference), `limitations.md` (known limitations), `adr/` (decision records). |
 
 ### Backend (`apps/backend`)
 
@@ -74,20 +80,24 @@ Each feature is a module with the same layering: routes → controller → servi
 
 ### SDK (`packages/sdk/src`)
 
-| Concern                                                                                                         | File                              |
-| --------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| Entry point: reads `data-website-id`, sets `window.doem` / `window.doemReady`                                   | `index.ts`                        |
-| Initialization: wires DB, visitor, transport, storage, batcher, tracker; recovers batches; flushes on page exit | `client.ts`                       |
-| Builds event payloads; drops oversized or unserializable events                                                 | `tracker.ts`                      |
-| Visitor ID (localStorage)                                                                                       | `visitor.ts`                      |
-| Session ID and 30-minute inactivity rotation (localStorage)                                                     | `session.ts`                      |
-| IndexedDB schema                                                                                                | `idb.ts`                          |
-| IndexedDB operations (add event, create batch, acknowledge batch, record failure, prune, …)                     | `storage/`                        |
-| Flush logic: thresholds, timers, worker pool, expiry pruning                                                    | `batcher.ts`                      |
-| HTTP delivery (`fetch` with `keepalive`); classifies errors                                                     | `transport.ts`                    |
-| Retry policy: attempt caps, backoff delay, event TTL                                                            | `retry.ts`                        |
-| Stored record types                                                                                             | `types.ts`                        |
-| Tests (jsdom + `fake-indexeddb`)                                                                                | `test/unit/`, `test/integration/` |
+| Concern                                                                                                                                | File                              |
+| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Entry point: reads `data-website-id`, starts the SDK, sets the global `doem`, replays calls queued by the loader snippet               | `index.ts`                        |
+| Loader snippet to paste into a page before the script tag                                                                              | `snippet.txt` (in `packages/sdk`) |
+| Initialization: returns right away, opens IndexedDB in the background, wires tracker, page views and page-exit flush, recovers batches | `client.ts`                       |
+| Builds event payloads (`track`, and `pageView` for the SDK's own use); drops oversized or unserializable events                        | `tracker.ts`                      |
+| Automatic page views: first load, `history.pushState`, `popstate`                                                                      | `pageviews.ts`                    |
+| Visitor ID (localStorage)                                                                                                              | `visitor.ts`                      |
+| Session ID and 30-minute inactivity rotation (localStorage)                                                                            | `session.ts`                      |
+| IndexedDB schema                                                                                                                       | `idb.ts`                          |
+| IndexedDB operations (add event with storage cap, create batch, acknowledge batch, record failure, prune, …)                           | `storage/`                        |
+| Flush logic: thresholds, timers, worker pool, expiry pruning                                                                           | `batcher.ts`                      |
+| HTTP delivery (`fetch`, with `keepalive` only on page exit); classifies errors                                                         | `transport.ts`                    |
+| Retry policy: attempt caps, backoff delay                                                                                              | `retry.ts`                        |
+| Stored record types                                                                                                                    | `types.ts`                        |
+| Tests (jsdom + `fake-indexeddb`)                                                                                                       | `test/unit/`, `test/integration/` |
+
+`dev/index.html` is a manual test page.
 
 ### Shared (`packages/shared/src`)
 
@@ -105,30 +115,71 @@ Each feature is a module with the same layering: routes → controller → servi
 
 ### SDK initialization
 
-1. `index.ts` reads `data-website-id` from its own script element and calls `initialize`. A missing ID rejects `window.doemReady`.
-2. `initialize` (`client.ts`) opens IndexedDB (`doem_sdk`), then gets or creates the Visitor ID (`doem:visitor:<websiteId>` in localStorage).
-3. It creates the transport, storage, and batcher, and passes the batcher and Visitor ID to `createTracker`.
-4. The Session ID is resolved lazily, on every event (see [Sessions](#sessions)).
-5. It registers a flush for when the page is hidden or closed (see [Page exit](#page-exit)).
-6. In the background, it resets any batch left in `sending` back to `pending` and flushes (see [Recovery on startup](#recovery-on-startup)).
-7. `window.doem` exposes `track`, `trackPageView`, and `destroy` (which removes the page-exit listeners); `window.doemReady` resolves once initialization completes. Callers should await `window.doemReady`.
+Calling `doem` must work from the moment the script runs, even though IndexedDB takes a moment to open. So `initialize` does not wait for the database. It returns straight away, and any work that needs the database waits inside the SDK.
+
+1. `index.ts` reads `data-website-id` and from its own script element. If it cannot find its script element, it throws.
+2. It keeps a reference to the loader snippet's placeholder `doem`, if the page has one (see [Loader snippet](#loader-snippet)).
+3. `initialize` (`client.ts`) throws if the Website ID is missing. Otherwise it gets or creates the Visitor ID (`doem:visitor:<websiteId>` in localStorage) and creates the transport.
+4. It starts opening IndexedDB (`doem_sdk`) in the background. When the database is open, it creates the storage and the batcher, resets any batch left in `sending` back to `pending`, and flushes (see [Recovery on startup](#recovery-on-startup)). If the database cannot be opened, the SDK logs `[DOEM] Failed to initialize SDK` and does nothing from then on. Events are not stored.
+5. Until then, a **proxy batcher** with the same two methods (`addEvent`, `flush`) stands in for the real one. Each call waits for the database and then forwards to the real batcher, in the order the calls were made. This is what lets the tracker and the page-exit listeners be created immediately.
+6. It creates the tracker from the proxy batcher and the Visitor ID. The Session ID is resolved lazily, on every event (see [Sessions](#sessions)).
+7. It starts [automatic page views](#automatic-page-views) and registers a flush for when the page is hidden or closed (see [Page exit](#page-exit)).
+8. `initialize` returns `{ track, destroy }`. `destroy` stops the page views and removes the page-exit listeners.
+9. Back in `index.ts`, the result is assigned to `globalThis.doem`, and then the calls the placeholder had queued are replayed on it, in order.
+
+There is nothing to wait for. A call made before the database is open is not lost: it waits inside the proxy.
+
+### Loader snippet
+
+A script loaded with `async` or `defer` can run after the page's own code. The loader snippet is a few lines of inline JavaScript that creates a placeholder `doem` first:
 
 ```html
-<script
-  src="https://cdn.yourdomain.com/tracker.js"
-  data-website-id="CUSTOMER_WEBSITE_ID"
-  defer
-></script>
+<script>
+  globalThis.doem = globalThis.doem || {
+    q: [],
+    track(...args) {
+      this.q.push(args);
+    }
+  };
+</script>
 ```
 
-Nothing calls `trackPageView` automatically. The host page must call it.
+- The placeholder's `track` only stores its arguments in `q`.
+- When the real SDK starts, `index.ts` takes the placeholder, sets `globalThis.doem` to the real object, and calls `doem.track(...args)` for each stored entry, in order.
+- `globalThis.doem || { ... }` keeps an existing `doem`. If the SDK ran first, or the snippet is on the page twice, nothing is overwritten.
+- Without the snippet, `stub?.q ?? []` is empty and the replay does nothing. The SDK works the same.
+
+| How the tracker script is loaded | Snippet needed?                                                   |
+| -------------------------------- | ----------------------------------------------------------------- |
+| Plain `<script>`                 | No, as long as the tag comes before any code that calls `doem`    |
+| `defer`                          | Yes, or only call `doem` from event handlers after the page loads |
+| `async`                          | Yes                                                               |
+
+### Automatic page views
+
+The SDK records page views itself. Nothing calls a page view method by hand, and `doem` has no such method.
+
+`pageviews.ts` records one `page_view` event in these cases:
+
+- **First load.** Straight away, or after `DOMContentLoaded` if the document is still loading, so the page `<title>` exists.
+- **`history.pushState`.** Single-page apps change the URL without reloading the page, and the browser sends no event for it. The SDK replaces `history.pushState` with a wrapper that calls the original and then schedules a page view.
+- **`popstate`.** The browser's back and forward buttons.
+
+Details:
+
+- A page view is recorded after `setTimeout(…, 0)`, so a framework that updates the title right after changing the URL has a chance to do it first.
+- It compares `pathname + search` with the last recorded page. The same page, or a change in only the `#hash`, is not recorded again.
+- `page_view` events have no `properties`. The page is in `url`, `title` and `referrer`.
+- **Referrer:** the first page view uses `document.referrer`. Later ones use the full URL of the previous page, because `document.referrer` does not change inside a single-page app.
+- `history.replaceState` and hash-based routers are not tracked (see [limitations](./limitations.md)).
+- The stop function restores the original `pushState` only if `history.pushState` is still the SDK's wrapper, so it never removes a wrapper installed by someone else afterwards.
 
 ### Event tracking and ingestion
 
-1. The site calls `track(eventName, properties)`.
-2. The tracker builds the payload: new Event ID, Website ID, Visitor ID, current Session ID, name, properties, `location.href`, `document.title`, `document.referrer`, and `Date.now()`.
-3. If the serialized event is larger than 5 KB, or cannot be serialized (for example, `properties` with a circular reference), it is dropped: `track` logs an error and the event is never stored. `track` still returns the event (see [Event size limit](#event-size-limit)).
-4. The batcher persists the event to IndexedDB with `batchId = null` (_pending_), then evaluates whether to flush.
+1. The site calls `doem.track(eventName, properties)`, or the SDK records a page view itself.
+2. The tracker builds the payload: new Event ID, Website ID, Visitor ID, current Session ID, name, properties, `location.href`, `document.title`, a referrer, and `Date.now()`.
+3. If the serialized event is larger than 5 KB, or cannot be serialized (for example, `properties` with a circular reference), it is dropped: the tracker logs an error and the event is never stored. `track` still returns the event (see [Event size limit](#event-size-limit)).
+4. The batcher persists the event to IndexedDB with `batchId = null` (_pending_). If that takes the number of stored events over the cap, the oldest ones are deleted (see [Storage cap](#storage-cap)). Then the batcher evaluates whether to flush.
 5. A flush groups pending events into batches of at most 10, persists each batch, and sends them through a pool of 3 workers. See [SDK delivery pipeline](#sdk-delivery-pipeline).
 6. The transport posts `{ events: [...] }` to `/api/v1/events`.
 7. The backend validates the request envelope (1 to 10 events, each with a UUID `eventId`), validates each event on its own, runs [ingestion](#backend-ingestion-algorithm), and replies `202` with one result per event, in input order.
@@ -179,6 +230,23 @@ IndexedDB database `doem_sdk` (version 1) has two object stores:
 
 Persisting before sending decouples capture from the outcome of any single request and lets events survive page navigation. Visitor and session IDs stay in localStorage because the tracker reads them synchronously when building each event.
 
+### Storage cap
+
+Unsent events are bounded by their age (see [Expiry](#expiry)) and by their number.
+
+`MAX_STORED_EVENTS` (1000) and `TRIM_TO` (900) are constants in `storage/events.ts`. `addEvent` runs in one IndexedDB transaction:
+
+1. Add the event.
+2. Count the stored events. If the count is at most `MAX_STORED_EVENTS`, stop.
+3. Otherwise read all events, sort them by `createdAt` (oldest first), and delete the oldest until `TRIM_TO` remain.
+4. Resolve with the number of events deleted.
+
+The batcher logs a warning when that number is above 0.
+
+- It trims down to 900, not 1000, so the read-and-sort happens once per 100 events instead of on every event.
+- Every event counts, whatever its state, including events inside a batch. Deleting an event from a batch is safe: acknowledgement and failure handling skip events that no longer exist, and a batch that has lost all of its events is dropped by `sendBatch` instead of being kept.
+- The cap exists to bound the browser storage and the cost of reading it when sending keeps failing, for example when a site tracks something noisy while the backend is down.
+
 ### Flush rules
 
 The batch size (10), flush timer (5000 ms), worker count (3), and prune interval (1 hour) are constants in `batcher.ts`. The retry constants are in `retry.ts`. The batch size of 10 is also the schema maximum in `packages/shared`. Read the values from the code rather than from this document.
@@ -190,12 +258,14 @@ A flush runs when any of these happens:
 - The timer armed at the end of a previous flush fires, so retries run on schedule without another `track` call (see [Retry timer](#retry-timer)).
 - The SDK starts (see [Recovery on startup](#recovery-on-startup)), or the page is hidden or closed (see [Page exit](#page-exit)).
 
+`flush` takes an optional `{ keepalive }` flag. Only the page-exit flush sets it to `true`. Every other flush sends without it.
+
 `flush` is guarded by `isFlushing`, so flushes never overlap within one batcher. A flush:
 
 1. Prunes expired records, at most once per hour (see [Expiry](#expiry)).
 2. Drains all _pending_ events into persisted batches of at most 10. Events still waiting for a retry time are skipped.
 3. Loads the batches that are `pending` or `retry` and **due** (`nextAttemptAt` empty or in the past).
-4. Lets 3 workers pull from a shared queue. Each worker: load the batch's events → mark `sending` → `transport.send` → apply the result (see below).
+4. Lets 3 workers pull from a shared queue. Each worker: load the batch's events → if there are none left, drop the batch → mark `sending` → `transport.send` → apply the result (see below).
 
 When a flush ends, it re-flushes immediately if 10 or more events are pending. Otherwise it arms the timer.
 
@@ -228,7 +298,7 @@ When `transport.send` throws, the whole request failed, so none of the events we
 | Permanent: a `4xx` other than `408` or `429` (`TransportError.isPermanent`) | `dropBatch`: delete the batch and its events, and log a warning. Resending cannot help.                                                                           |
 | Anything else: network error, `408`, `429`, `5xx`                           | `recordBatchFailure`: increment the batch's `attemptCount`, set status `retry`, and set `nextAttemptAt` to now plus the backoff. The batch keeps the same events. |
 
-After the 5th failure of the same batch (`MAX_REJECTION_ATTEMPTS_BATCH`), the batch is dissolved instead. Its events return to _pending_ (`batchId = null`) with a fresh backoff, and a later flush regroups them into a new batch. Their own `attemptCount` is not changed, because a failed request says nothing about an individual event. A long outage therefore does not delete events. They are retried until the [TTL](#expiry) removes them.
+After the 5th failure of the same batch (`MAX_BATCH_SEND_FAILURES`), the batch is dissolved instead. Its events return to _pending_ (`batchId = null`) with a fresh backoff, and a later flush regroups them into a new batch. Their own `attemptCount` is not changed, because a failed request says nothing about an individual event. A long outage therefore does not delete events. They are retried until the [TTL](#expiry) removes them or the [storage cap](#storage-cap) pushes them out.
 
 ### Backoff
 
@@ -236,7 +306,7 @@ After the 5th failure of the same batch (`MAX_REJECTION_ATTEMPTS_BATCH`), the ba
 
 ### Recovery on startup
 
-A batch marked `sending` when the page closed would otherwise never be sent again. On every start, `resetSendingBatch` sets all `sending` batches back to `pending`, and a flush runs right after, so recovered batches go out without waiting for the next `track` call.
+A batch marked `sending` when the page closed would otherwise never be sent again. Once the database is open, `resetSendingBatch` sets all `sending` batches back to `pending`, and a flush runs right after, so recovered batches go out without waiting for the next `track` call. If the reset fails, it is logged and the flush still runs.
 
 The reset does not check how long a batch has been `sending`. If another tab is sending that batch right now, it can go out twice. This is safe because ingestion is idempotent (see [Known gaps](#known-gaps)).
 
@@ -244,17 +314,19 @@ The reset does not check how long a batch has been `sending`. If another tab is 
 
 Unsent data does not stay forever. `pruneExpired` deletes every event whose `createdAt` is older than `EVENT_TTL_MS` (24 hours), whatever its state. It then deletes batches that have no event left and were themselves created before the cutoff.
 
-It runs at the start of a flush, at most once per hour per page load, so the first flush after the SDK starts always prunes. An event can therefore outlive the TTL by up to an hour, and a page that never flushes never prunes. A warning logs how many events were deleted. This bounds how long an outage can keep data in IndexedDB. It does not cap the number of stored events.
+It runs at the start of a flush, at most once per hour per page load, so the first flush after the SDK starts always prunes. An event can therefore outlive the TTL by up to an hour, and a page that never flushes never prunes. A warning logs how many events were deleted. The [storage cap](#storage-cap) bounds how many events can be stored. The TTL bounds how long they stay.
 
 ### Page exit
 
-`initialize` registers a flush for when the document becomes hidden (`visibilitychange`) and for `pagehide`. `destroy` removes both listeners. The transport sends with `keepalive: true` so the request can finish after the page unloads.
+`initialize` registers a flush for when the document becomes hidden (`visibilitychange`) and for `pagehide`. `destroy` removes both listeners.
 
-This is best effort: the flush reads IndexedDB before it sends, and the browser may stop the page first. Anything not sent stays in IndexedDB and goes out on the visitor's next visit, unless it expires first. A flush on exit does not bypass backoff, because records that are not yet due are skipped.
+This flush is the only one that sends with `keepalive: true`, so the request can finish after the page unloads. A normal flush does not need it, because the page is still there.
+
+This is best effort: the flush reads IndexedDB before it sends, and the browser may stop the page first. Anything not sent stays in IndexedDB and goes out on the visitor's next visit, unless it expires first. A flush on exit does not bypass backoff, because records that are not yet due are skipped. If a flush is already running when the page exits, the exit flush does nothing, and the requests already in flight do not use `keepalive`. A batch left in `sending` is recovered on the next start.
 
 ### Event size limit
 
-The tracker drops any event larger than 5 KB (`MAX_EVENT_SIZE` in `tracker.ts`, measured on the JSON-serialized event), and any event that cannot be serialized. A full batch of 10 is then at most about 50 KB, under the 64 KB limit that browsers apply to `keepalive` request bodies. A larger body can be rejected by the browser before it is sent, and the batch would then be retried until it expired.
+The tracker drops any event larger than 5 KB (`MAX_EVENT_SIZE` in `tracker.ts`, measured on the JSON-serialized event), and any event that cannot be serialized. A full batch of 10 is then at most about 50 KB, under the 64 KB limit that browsers apply to `keepalive` request bodies. That limit covers all `keepalive` requests in flight together, and the exit flush can send up to 3 batches at once, so batches made of events close to the limit could exceed it. A request the browser refuses counts as a failed request and is retried. Normal events are far smaller than 5 KB.
 
 ## Data model
 
@@ -298,13 +370,14 @@ erDiagram
 ### Sessions
 
 - Stored in localStorage as `doem:session:<websiteId>` = `{ sessionId, lastActivity }`.
-- Resolved on every `track` call. A new Session ID is generated if none exists or more than 30 minutes have passed since `lastActivity`. Each call refreshes `lastActivity`.
+- Resolved on every event (page views included). A new Session ID is generated if none exists or more than 30 minutes have passed since `lastActivity`. Each call refreshes `lastActivity`.
 - The backend does not decide when sessions start or end. It stores what the SDK sends and enforces only that a session belongs to one visitor.
 
 ## Invariants
 
 - **Events are persisted locally before any network call.** Nothing is sent that is not already in IndexedDB.
-- **Delivery is at-least-once, bounded by the TTL.** A failed request alone never deletes an event. An event is deleted when the backend accepts it, rejects it as not retryable, or rejects it as retryable 3 times. It is also deleted when its batch gets a permanent `4xx`, or when it is older than 24 hours.
+- **Delivery is at-least-once, bounded by the TTL and the cap.** A failed request alone never deletes an event. An event is deleted when the backend accepts it, rejects it as not retryable, or rejects it as retryable 3 times. It is also deleted when its batch gets a permanent `4xx`, when it is older than 24 hours, or when it is among the oldest once more than 1000 events are stored.
+- **At most 1000 events are stored.** Adding one that goes over deletes the oldest, down to 900.
 - **Identity is always `(website_id, id)`.** Never look up a visitor, session, or event by ID alone.
 - **Ingestion is idempotent on `(website_id, event_id)`.** Resending a batch never creates duplicates, and already-stored events are reported as accepted. This is what makes "delete on accepted, retry on failure" safe.
 - **A session belongs to exactly one visitor.** Enforced twice: within the batch and against the database (the conditional upsert).
@@ -312,6 +385,7 @@ erDiagram
 - **Lock order is stable.** Visitor and session upserts are sorted by key.
 - **Contracts come from `packages/shared`.** The SDK's batch size must not exceed the schema's `max(10)`.
 - **Credentials are never stored in plaintext.** They are stored as HMAC-SHA-256 keyed by `TOKEN_SECRET`. Changing `TOKEN_SECRET` invalidates every stored hash.
+- **`doem` is usable as soon as the SDK script runs.** Calls made before the database is open wait in the proxy batcher and are handled in the order they were made.
 
 ## Security
 
@@ -322,7 +396,8 @@ erDiagram
 
 ## Known gaps
 
-Product-level limitations of the anonymous design (visitor identity, cross-device tracking, credential recovery) are listed in [limitations.md](./limitations.md).
+Product-level limitations of the anonymous design (visitor identity, cross-device tracking, credential recovery) and the SDK's browser limitations are listed in [limitations.md](./limitations.md).
 
 - **No cross-tab coordination.** Each tab runs its own batcher over the same IndexedDB. Two tabs can send the same events, and starting a tab resets batches in `sending` without checking their age, so it can resend a batch another tab is sending. This is safe because ingestion is idempotent, but wasteful.
-- **No cap on the number of stored events.** Only the 24-hour TTL bounds what stays in IndexedDB.
+- **No request timeout.** `fetch` has no deadline. A request that never gets an answer keeps its worker busy, and because a flush only ends when all of its workers are done, no further flush runs until the page is reloaded.
+- **Console output is not configurable.** The SDK writes warnings and errors to the browser console, and there is no debug switch to turn them off.
