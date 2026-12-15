@@ -1,4 +1,5 @@
 import type { TrackEventBatchResponse } from "../../shared/src";
+import type { SendOptions } from "./batcher";
 import type { TrackEvent } from "./types";
 
 interface TransportConfig {
@@ -26,10 +27,13 @@ export class TransportError extends Error {
 export const createTransport = (config: TransportConfig) => {
   const endpoint = `${config.apiUrl}/events`;
 
-  const send = async (events: TrackEvent[]): Promise<TrackEventBatchResponse> => {
+  const send = async (
+    events: TrackEvent[],
+    { keepalive }: SendOptions = {}
+  ): Promise<TrackEventBatchResponse> => {
     const response = await fetch(endpoint, {
       method: "POST",
-      keepalive: true,
+      keepalive,
       headers: {
         "Content-Type": "application/json"
       },

@@ -10,6 +10,10 @@ export interface DroppedEvent {
   reason?: string;
 }
 
+export interface SendOptions {
+  keepalive?: boolean;
+}
+
 const BATCH_SIZE = 10;
 const FLUSH_INTERVAL_MS = 5000;
 const WORKER_COUNT = 3;
@@ -112,14 +116,17 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
     }
   };
 
-  const sendBatch = async (batch: StoredBatch) => {
+  const sendBatch = async (batch: StoredBatch, { keepalive }: SendOptions) => {
     try {
       const events = await storage.getBatchEvents(batch.batchId);
       if (events.length === 0) return;
 
       await storage.updateBatchStatus(batch.batchId, "sending");
 
-      const res = await transport.send(events.map((event) => event.payload));
+      const res = await transport.send(
+        events.map((event) => event.payload),
+        { keepalive }
+      );
 
       const summary = await storage.acknowledgeBatch(batch.batchId, res.result);
       logDropped(summary.dropped);
@@ -129,12 +136,12 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
   };
 
   /** Sends the given batches, WORKER_COUNT at a time. */
-  const sendBatches = async (batches: StoredBatch[]) => {
+  const sendBatches = async (batches: StoredBatch[], { keepalive }: SendOptions = {}) => {
     const queue = [...batches];
 
     const worker = async () => {
       for (let batch = queue.shift(); batch; batch = queue.shift()) {
-        await sendBatch(batch);
+        await sendBatch(batch, { keepalive });
       }
     };
 
@@ -155,7 +162,7 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
     }
   };
 
-  const flush = async () => {
+  const flush = async ({ keepalive }: SendOptions = {}) => {
     clearFlushTimer();
 
     if (isFlushing) return;
@@ -164,7 +171,7 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
     try {
       await pruneIfDue();
       await groupEventsIntoBatches();
-      await sendBatches(await storage.getPendingBatches());
+      await sendBatches(await storage.getPendingBatches(), { keepalive });
     } finally {
       isFlushing = false;
       await continueAfterFlush();
@@ -175,7 +182,7 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
     await storage.addEvent(event);
     const pendingEvents = await storage.getPendingEvents();
     if (pendingEvents.length >= BATCH_SIZE && !isFlushing) {
-      await flush();
+      await flush({ keepalive: false });
     } else if (!flushTimer && !isFlushing) {
       flushTimer = setTimeout(flush, FLUSH_INTERVAL_MS);
     }

@@ -19,26 +19,29 @@ interface TrackerConfig {
 }
 
 export const createTracker = ({ websiteId, batcher, visitorId }: TrackerConfig) => {
-  const createEvent = (eventName: string, properties?: Record<string, unknown>): TrackEvent => {
-    const session = getOrCreateSession(websiteId);
+  const send = (eventName: string, properties?: Record<string, unknown>, referrer?: string) => {
+    const createEvent = (): TrackEvent => {
+      const session = getOrCreateSession(websiteId);
 
-    return {
-      eventId: crypto.randomUUID(),
-      websiteId,
-      visitorId,
-      sessionId: session.sessionId,
-      eventName,
-      properties,
-      url: window.location.href,
-      title: document.title,
-      referrer: document.referrer || undefined,
-      timestamp: Date.now()
+      return {
+        eventId: crypto.randomUUID(),
+        websiteId,
+        visitorId,
+        sessionId: session.sessionId,
+        eventName,
+        properties,
+        url: window.location.href,
+        title: document.title,
+        referrer: referrer ?? (document.referrer || undefined),
+        timestamp: Date.now()
+      };
     };
+
+    return createEvent();
   };
 
   const track = (eventName: string, properties?: Record<string, unknown>): TrackEvent => {
-    const event = createEvent(eventName, properties);
-
+    const event = send(eventName, properties);
     if (isTooLarge(event)) {
       console.error(
         `[DOEM] Event "${eventName}" is too large to send. Max size is ${MAX_EVENT_SIZE} bytes.`
@@ -53,12 +56,10 @@ export const createTracker = ({ websiteId, batcher, visitorId }: TrackerConfig) 
     return event;
   };
 
-  const trackPageView = (properties?: Record<string, unknown>): TrackEvent => {
-    return track("page_view", properties);
-  };
+  const pageView = (referrer?: string): TrackEvent => send("page_view", undefined, referrer);
 
   return {
     track,
-    trackPageView
+    pageView
   };
 };

@@ -40,7 +40,6 @@ describe("createTransport", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(`${apiUrl}/events`, {
       method: "POST",
-      keepalive: true,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ events: [event] })
     });

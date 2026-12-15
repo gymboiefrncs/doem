@@ -17,14 +17,11 @@ if (!(script instanceof HTMLScriptElement)) {
 
 const { websiteId, apiUrl } = script.dataset;
 
-type QueuedCall = ["track" | "trackPageView", unknown[]];
-
-const stub = globalThis.doem as { q?: QueuedCall[] } | undefined;
+const stub = globalThis.doem as { q?: unknown[][] } | undefined;
 
 const doem = initialize({ websiteId, apiUrl });
 globalThis.doem = doem;
 
-for (const [method, args] of stub?.q ?? []) {
-  const call = doem[method] as (...args: unknown[]) => void;
-  call(...args);
+for (const args of stub?.q ?? []) {
+  (doem.track as (...a: unknown[]) => void)(...args);
 }

@@ -1,5 +1,6 @@
 import { createBatcher, type Batcher } from "./batcher";
 import { openDatabase } from "./idb";
+import { trackPageViews } from "./pageviews";
 import { createStorage, type EventStorage } from "./storage";
 import { createTracker } from "./tracker";
 import { createTransport } from "./transport";
@@ -20,7 +21,7 @@ const DEFAULT_URL = "http://localhost:3000/api/v1";
 const flushOnPageExit = (batcher: Batcher): (() => void) => {
   const flush = () => {
     batcher
-      .flush()
+      .flush({ keepalive: true })
       .catch((error) => console.error("[DOEM] Failed to flush batches on exit", error));
   };
 
@@ -85,14 +86,18 @@ export const initialize = (config: DoemConfig) => {
    */
   const batcher: Batcher = {
     addEvent: async (event) => (await ready)?.addEvent(event),
-    flush: async () => (await ready)?.flush()
+    flush: async (options) => (await ready)?.flush(options)
   };
 
   const tracker = createTracker({ websiteId, batcher, visitorId });
+  const stopPageViews = trackPageViews(tracker.pageView);
+  const stopExitFlush = flushOnPageExit(batcher);
 
   return {
     track: tracker.track,
-    trackPageView: tracker.trackPageView,
-    destroy: flushOnPageExit(batcher)
+    destroy: () => {
+      stopPageViews();
+      stopExitFlush();
+    }
   };
 };
