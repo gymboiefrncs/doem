@@ -119,7 +119,10 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
   const sendBatch = async (batch: StoredBatch, { keepalive }: SendOptions) => {
     try {
       const events = await storage.getBatchEvents(batch.batchId);
-      if (events.length === 0) return;
+      if (events.length === 0) {
+        await storage.dropBatch(batch.batchId);
+        return;
+      }
 
       await storage.updateBatchStatus(batch.batchId, "sending");
 
@@ -179,7 +182,10 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
   };
 
   const addEvent = async (event: TrackEvent) => {
-    await storage.addEvent(event);
+    const removed = await storage.addEvent(event);
+    if (removed > 0) {
+      console.warn(`[DOEM] Too many unsent events, dropped the ${removed} oldest`);
+    }
     const pendingEvents = await storage.getPendingEvents();
     if (pendingEvents.length >= BATCH_SIZE && !isFlushing) {
       await flush({ keepalive: false });

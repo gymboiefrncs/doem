@@ -3,7 +3,10 @@ import { EVENTS_STORE } from "./schema";
 import { collectWhere, runTransaction } from "./tx";
 import type { StoredEvent } from "./types";
 
-export const addEvent = (db: IDBDatabase, event: TrackEvent): Promise<void> => {
+export const MAX_STORED_EVENTS = 1000;
+export const TRIM_TO = 900;
+
+export const addEvent = (db: IDBDatabase, event: TrackEvent): Promise<number> => {
   const storedEvent: StoredEvent = {
     websiteId: event.websiteId,
     eventId: event.eventId,
@@ -14,8 +17,27 @@ export const addEvent = (db: IDBDatabase, event: TrackEvent): Promise<void> => {
     nextAttemptAt: null
   };
 
+  let removed = 0;
+
   return runTransaction(db, EVENTS_STORE, "readwrite", (tx) => {
-    tx.objectStore(EVENTS_STORE).add(storedEvent);
+    const store = tx.objectStore(EVENTS_STORE);
+    store.add(storedEvent);
+
+    const count = store.count();
+    count.onsuccess = () => {
+      if (count.result <= MAX_STORED_EVENTS) return;
+
+      const all = store.getAll();
+      all.onsuccess = () => {
+        const oldestFirst = (all.result as StoredEvent[]).sort((a, b) => a.createdAt - b.createdAt);
+        const excess = oldestFirst.length - TRIM_TO;
+        for (const old of oldestFirst.slice(0, excess)) {
+          store.delete([old.websiteId, old.eventId]);
+        }
+        removed = excess;
+      };
+    };
+    return () => removed;
   });
 };
 
