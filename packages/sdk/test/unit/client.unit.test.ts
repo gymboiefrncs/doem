@@ -227,4 +227,57 @@ describe("initialize", () => {
       expect(batcher.flush).not.toHaveBeenCalled();
     });
   });
+
+  describe("automatic page views", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      history.replaceState(null, "", "/home");
+      pageView.mockClear();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("records automatic page view on initialization", async () => {
+      start();
+
+      expect(pageView).toHaveBeenCalledTimes(1);
+      expect(pageView).toHaveBeenCalledWith(undefined);
+    });
+
+    it("records a page view when navigating with pushState", () => {
+      start();
+
+      const previousUrl = window.location.href;
+
+      history.pushState(null, "", "/pricing");
+      vi.runAllTimers();
+
+      expect(pageView).toHaveBeenCalledTimes(2);
+      expect(pageView).toHaveBeenLastCalledWith(previousUrl);
+    });
+
+    it("records a page view when navigating backward or forward", () => {
+      start();
+
+      history.replaceState(null, "", "/about");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      vi.runAllTimers();
+
+      expect(pageView).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops recording automatic page views after destroy", () => {
+      const client = start();
+
+      client.destroy();
+
+      history.pushState(null, "", "/contact");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      vi.runAllTimers();
+
+      expect(pageView).toHaveBeenCalledTimes(1);
+    });
+  });
 });
