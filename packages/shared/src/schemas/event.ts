@@ -6,12 +6,39 @@ export const trackEventSchema = z.object({
   websiteId: z.uuid(),
   visitorId: z.uuid(),
   sessionId: z.uuid(),
-  eventName: z.string().min(1, "Event name is required"),
+  eventName: z
+    .string()
+    .trim()
+    .min(1, "Event name is required")
+    .max(255, "Event name must be at most 255 characters"),
   properties: z.record(z.string(), z.unknown()).optional(),
-  url: z.string().url(),
-  title: z.string().optional(),
-  referrer: z.string().optional(),
-  timestamp: z.number().int().positive()
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  title: z.string().trim().max(512).optional(),
+  referrer: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .optional(),
+  timestamp: z
+    .number()
+    .int()
+    .positive()
+    .superRefine((timestamp, ctx) => {
+      const now = Date.now();
+
+      if (timestamp > now + 5 * 60 * 1000) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Timestamp cannot be more than 5 minutes in the future"
+        });
+      }
+
+      if (timestamp < now - 48 * 60 * 60 * 1000) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Timestamp cannot be more than 48 hours in the past"
+        });
+      }
+    })
 });
 
 export const trackEventBatchSchema = z.object({
@@ -28,7 +55,7 @@ export const trackEventEnvelopeSchema = z.object({
   events: z
     .array(z.looseObject({ eventId: z.uuid() }))
     .min(1, "At least one event is required")
-    .max(10)
+    .max(10, "At most 10 events are allowed")
 });
 
 export const trackEventBatchResponseSchema = z.object({
@@ -46,7 +73,7 @@ export const trackEventBatchResponseSchema = z.object({
         status: z.literal("rejected"),
         code: z.enum(rejectionCodeList),
         retryable: z.boolean(),
-        reason: z.string()
+        reason: z.string().trim()
       })
     ])
   )

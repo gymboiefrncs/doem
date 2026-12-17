@@ -11,7 +11,8 @@ import cors from "@fastify/cors";
 export const buildApp = async () => {
   const fastify = Fastify({
     logger: true,
-    handlerTimeout: 10000
+    handlerTimeout: 10000,
+    bodyLimit: 65536
   });
 
   await fastify.register(cors, {
