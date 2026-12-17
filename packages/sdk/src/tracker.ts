@@ -56,7 +56,14 @@ export const createTracker = ({ websiteId, batcher, visitorId }: TrackerConfig) 
     return event;
   };
 
-  const pageView = (referrer?: string): TrackEvent => send("page_view", undefined, referrer);
+  const pageView = (referrer?: string): TrackEvent => {
+    const event = send("page_view", undefined, referrer);
+    batcher.addEvent(event).catch((error) => {
+      console.error("[DOEM] Failed to add page view event to batcher:", error);
+    });
+
+    return event;
+  };
 
   return {
     track,
