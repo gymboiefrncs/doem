@@ -342,6 +342,24 @@ describe("batcher", () => {
       expect(await storage.getEarliestRetryAt()).not.toBeNull();
       expect(await storedEvents(db)).toHaveLength(1);
     });
+
+    it("drops a batch whose events are all gone instead of keeping it", async () => {
+      for (const id of ["event-1", "event-2"]) await storage.addEvent(makeEvent(id));
+      await storage.createBatch(await storage.getPendingEvents());
+
+      // the events vanish, as they would if the storage cap deleted them
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("events", "readwrite");
+        tx.objectStore("events").clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+
+      await batcher.flush();
+
+      expect(await storedBatches(db)).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   describe("failed requests", () => {

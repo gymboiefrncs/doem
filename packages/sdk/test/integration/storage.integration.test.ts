@@ -20,6 +20,7 @@ import {
   storedBatches,
   storedEvents
 } from "../helpers/indexeddb";
+import { MAX_STORED_EVENTS, TRIM_TO } from "../../src/storage/events";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longer than any retry backoff, so waiting this long makes every waiting event due again. */
@@ -300,6 +301,72 @@ describe("storage", () => {
       expect((await storage.getBatchEvents(batch.batchId)).map((e) => e.eventId)).toEqual([
         "recent"
       ]);
+    });
+  });
+
+  describe("event cap", () => {
+    /** Stores MAX_STORED_EVENTS events, each one millisecond newer than the last. */
+    const fillToCap = async () => {
+      for (let i = 1; i <= MAX_STORED_EVENTS; i++) {
+        await storage.addEvent(makeEvent(`event-${i}`));
+        advanceClock(1);
+      }
+    };
+
+    it("keeps every event while the cap is not exceeded", async () => {
+      useFakeClock();
+
+      await fillToCap();
+
+      expect(await storedEvents(db)).toHaveLength(MAX_STORED_EVENTS);
+    });
+
+    it("trims down to TRIM_TO once the cap is exceeded, and returns how many it removed", async () => {
+      useFakeClock();
+      await fillToCap();
+
+      const removed = await storage.addEvent(makeEvent("event-new"));
+
+      expect(removed).toBe(MAX_STORED_EVENTS + 1 - TRIM_TO);
+      expect(await storedEvents(db)).toHaveLength(TRIM_TO);
+    });
+
+    it("removes the oldest events and keeps the newest", async () => {
+      useFakeClock();
+      await fillToCap();
+
+      const removed = await storage.addEvent(makeEvent("event-new"));
+
+      const ids = (await storedEvents(db)).map((event) => event.eventId);
+      expect(ids).not.toContain("event-1");
+      expect(ids).not.toContain(`event-${removed}`); // the newest one that was removed
+      expect(ids).toContain(`event-${removed + 1}`); // the oldest one that was kept
+      expect(ids).toContain("event-new");
+    });
+
+    it("does not clean up again until the cap is exceeded again", async () => {
+      useFakeClock();
+      await fillToCap();
+      await storage.addEvent(makeEvent("event-new-1"));
+      advanceClock(1);
+
+      const removed = await storage.addEvent(makeEvent("event-new-2"));
+
+      expect(removed).toBe(0);
+      expect(await storedEvents(db)).toHaveLength(TRIM_TO + 1);
+    });
+
+    it("also removes old events that are already in a batch", async () => {
+      useFakeClock();
+      await fillToCap();
+      const oldest = (await storedEvents(db)).filter((event) =>
+        Array.from({ length: 10 }, (_, i) => `event-${i + 1}`).includes(event.eventId)
+      );
+      const batch = await storage.createBatch(oldest);
+
+      await storage.addEvent(makeEvent("event-new"));
+
+      expect(await storage.getBatchEvents(batch.batchId)).toEqual([]);
     });
   });
 });
