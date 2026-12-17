@@ -41,7 +41,8 @@ describe("createTransport", () => {
     expect(fetchMock).toHaveBeenCalledWith(`${apiUrl}/events`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ events: [event] })
+      body: JSON.stringify({ events: [event] }),
+      signal: expect.any(AbortSignal)
     });
   });
 

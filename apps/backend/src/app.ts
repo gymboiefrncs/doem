@@ -10,7 +10,8 @@ import cors from "@fastify/cors";
 
 export const buildApp = async () => {
   const fastify = Fastify({
-    logger: true
+    logger: true,
+    handlerTimeout: 10000
   });
 
   await fastify.register(cors, {
@@ -66,6 +67,15 @@ export const buildApp = async () => {
           status: 400,
           detail: "Malformed JSON body",
           message: err.message
+        });
+      }
+
+      if (err.code === "FST_ERR_HANDLER_TIMEOUT") {
+        return reply.status(504).send({
+          type: "about:blank",
+          title: "Gateway timeout",
+          status: 504,
+          detail: "The request took too long to process"
         });
       }
     }
