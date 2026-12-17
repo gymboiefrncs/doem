@@ -37,7 +37,8 @@ export const createTransport = (config: TransportConfig) => {
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ events })
+      body: JSON.stringify({ events }),
+      signal: AbortSignal.timeout(13000)
     });
 
     if (!response.ok) {
