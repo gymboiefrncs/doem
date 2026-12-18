@@ -9,7 +9,7 @@ import { eventController } from "./event.controller.js";
 import { eventRepository } from "./event.repository.js";
 import { withTransaction } from "../../utils/with-transaction.js";
 import { PoolClient } from "pg";
-import { limitByIp, limitBySite } from "../../plugins/rateLimiter.js";
+import { limitByIp, limitBySite } from "../../utils/rateLimiter.js";
 
 export const eventRoutes: FastifyPluginAsync = async (fastify) => {
   const pgTxManager = {

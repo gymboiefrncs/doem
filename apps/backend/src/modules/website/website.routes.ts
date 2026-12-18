@@ -7,7 +7,7 @@ import {
 } from "@doem/shared";
 import { websiteRepository } from "./website.repository.js";
 import { websiteService } from "./website.service.js";
-import { limitRegistration } from "../../plugins/rateLimiter.js";
+import { limitRegistration } from "../../utils/rateLimiter.js";
 
 export const websiteRoutes: FastifyPluginAsync = async (fastify) => {
   const repository = websiteRepository(fastify.pg);
