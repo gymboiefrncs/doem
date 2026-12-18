@@ -110,7 +110,8 @@ export const createBatcher = (storage: EventStorage, transport: Transport) => {
     console.error("[DOEM] Failed to send batch:", error);
     // record the failure: bumps the attempt count and sets the backoff time
     try {
-      await storage.recordBatchFailure(batch.batchId);
+      const retryAfterMs = error instanceof TransportError ? error.retryAfterMs : null;
+      await storage.recordBatchFailure(batch.batchId, retryAfterMs);
     } catch (recordError) {
       console.error("[DOEM] Failed to record the batch failure", recordError);
     }

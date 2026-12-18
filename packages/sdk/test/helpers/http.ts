@@ -7,9 +7,14 @@ export const jsonResponse = (body: unknown) =>
     json: async () => body
   }) as Response;
 
-export const errorResponse = (status: number, body = `error ${status}`) =>
+export const errorResponse = (
+  status: number,
+  body = `error ${status}`,
+  headers: Record<string, string> = {}
+) =>
   ({
     ok: false,
     status,
+    headers: new Headers(headers),
     text: async () => body
   }) as Response;

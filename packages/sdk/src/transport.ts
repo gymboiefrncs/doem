@@ -8,11 +8,13 @@ interface TransportConfig {
 
 export class TransportError extends Error {
   readonly status: number;
+  readonly retryAfterMs: number | null;
 
-  constructor(status: number, body: string) {
+  constructor(status: number, body: string, retryAfterMs: number | null = null) {
     super(`Failed to send batch: ${status} - ${body}`);
     this.name = "TransportError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 
   /**
@@ -23,6 +25,11 @@ export class TransportError extends Error {
     return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 429;
   }
 }
+
+const parseRetryAfter = (value: string | null): number | null => {
+  const seconds = Number(value?.trim());
+  return value && Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : null;
+};
 
 export const createTransport = (config: TransportConfig) => {
   const endpoint = `${config.apiUrl}/events`;
@@ -44,7 +51,11 @@ export const createTransport = (config: TransportConfig) => {
     if (!response.ok) {
       const errorBody = await response.text();
 
-      throw new TransportError(response.status, errorBody);
+      throw new TransportError(
+        response.status,
+        errorBody,
+        parseRetryAfter(response.headers.get("Retry-After"))
+      );
     }
     return response.json();
   };
