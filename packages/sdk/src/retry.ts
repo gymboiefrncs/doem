@@ -15,6 +15,8 @@ export const MAX_BATCH_SEND_FAILURES = 5;
 export const RETRY_BASE_DELAY_MS = 5000;
 export const RETRY_MAX_DELAY_MS = 60000;
 
+export const MAX_RETRY_AFTER_MS = 5 * 60 * 1000; // 5 minutes
+
 /**
  * Backoff before an event is sent again after its `attempt`-th rejection (1-based):
  * 5s, 10s, 20s, ... with +-20% jitter so clients do not retry in lockstep.
@@ -24,3 +26,6 @@ export const getRetryDelay = (attempt: number, random: () => number = Math.rando
   const jitter = 1 + (random() - 0.5) * 0.4;
   return Math.round(exponential * jitter);
 };
+
+export const delayFor = (attempt: number, retryAfterMs: number | null): number =>
+  Math.max(getRetryDelay(attempt), Math.min(retryAfterMs ?? 0, MAX_RETRY_AFTER_MS));

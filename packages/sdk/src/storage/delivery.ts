@@ -1,4 +1,10 @@
-import { getRetryDelay, MAX_REJECTION_ATTEMPTS, MAX_BATCH_SEND_FAILURES } from "../retry";
+import {
+  getRetryDelay,
+  MAX_REJECTION_ATTEMPTS,
+  MAX_BATCH_SEND_FAILURES,
+  MAX_RETRY_AFTER_MS,
+  delayFor
+} from "../retry";
 import type { AcknowledgeSummary, EventResult, StoredBatch, StoredEvent } from "./types";
 import { BATCHES_STORE, EVENTS_STORE } from "./schema";
 import { runTransaction } from "./tx";
@@ -109,7 +115,11 @@ export const dropBatch = (db: IDBDatabase, batchId: string): Promise<number> => 
  * back to pending, to be grouped into a new batch later. Their own attempt counts are left alone,
  * because the events themselves were never rejected.
  */
-export const recordBatchFailure = (db: IDBDatabase, batchId: string): Promise<void> => {
+export const recordBatchFailure = (
+  db: IDBDatabase,
+  batchId: string,
+  retryAfterMs: number | null
+): Promise<void> => {
   return runTransaction(db, [EVENTS_STORE, BATCHES_STORE], "readwrite", (tx) => {
     const batchStore = tx.objectStore(BATCHES_STORE);
     const eventStore = tx.objectStore(EVENTS_STORE);
@@ -133,7 +143,7 @@ export const recordBatchFailure = (db: IDBDatabase, batchId: string): Promise<vo
             eventStore.put({
               ...stored,
               batchId: null,
-              nextAttemptAt: Date.now() + getRetryDelay((stored.attemptCount ?? 0) + 1)
+              nextAttemptAt: Date.now() + delayFor((stored.attemptCount ?? 0) + 1, retryAfterMs)
             } satisfies StoredEvent);
           };
         }
@@ -145,7 +155,7 @@ export const recordBatchFailure = (db: IDBDatabase, batchId: string): Promise<vo
         ...batch,
         status: "retry",
         attemptCount,
-        nextAttemptAt: Date.now() + getRetryDelay(attemptCount)
+        nextAttemptAt: Date.now() + delayFor(attemptCount, retryAfterMs)
       } satisfies StoredBatch);
     };
   });
