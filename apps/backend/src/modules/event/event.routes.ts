@@ -1,10 +1,15 @@
 import type { FastifyPluginAsync } from "fastify";
-import { trackEventEnvelopeSchema, trackEventBatchResponseSchema } from "@doem/shared";
+import {
+  trackEventEnvelopeSchema,
+  trackEventBatchResponseSchema,
+  TrackEventEnvelopeInput
+} from "@doem/shared";
 import { eventService } from "./event.service.js";
 import { eventController } from "./event.controller.js";
 import { eventRepository } from "./event.repository.js";
 import { withTransaction } from "../../utils/with-transaction.js";
 import { PoolClient } from "pg";
+import { limitByIp, limitBySite } from "../../plugins/rateLimiter.js";
 
 export const eventRoutes: FastifyPluginAsync = async (fastify) => {
   const pgTxManager = {
@@ -16,9 +21,10 @@ export const eventRoutes: FastifyPluginAsync = async (fastify) => {
   const service = eventService(pgTxManager, repository);
   const controller = eventController(service);
 
-  fastify.post(
+  fastify.post<{ Body: TrackEventEnvelopeInput }>(
     "/events",
     {
+      preHandler: [limitByIp, limitBySite],
       schema: {
         body: trackEventEnvelopeSchema,
         response: {
