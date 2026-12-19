@@ -62,3 +62,9 @@ export const limitBySite = createRateLimiter({
     return typeof id === "string" ? `${request.ip}:${id}` : null;
   }
 });
+
+export const limitDashboardAccess = createRateLimiter({
+  keyPrefix: "dashboard-access",
+  points: 15,
+  duration: 15 * 60
+});

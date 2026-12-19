@@ -28,7 +28,7 @@ export class ResourceNotFoundError extends BaseError {
   }
 }
 
-export class UnauthorizedError extends Error {
+export class UnauthorizedError extends BaseError {
   readonly status = 401;
   readonly title = "Unauthorized";
   readonly type = "about:blank";
