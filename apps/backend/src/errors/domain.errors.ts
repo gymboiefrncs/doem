@@ -27,3 +27,13 @@ export class ResourceNotFoundError extends BaseError {
     super(detail);
   }
 }
+
+export class UnauthorizedError extends Error {
+  readonly status = 401;
+  readonly title = "Unauthorized";
+  readonly type = "about:blank";
+
+  constructor(detail: string) {
+    super(detail);
+  }
+}

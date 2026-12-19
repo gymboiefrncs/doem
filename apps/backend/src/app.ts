@@ -7,18 +7,24 @@ import { eventRoutes } from "./modules/event/event.routes.js";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { BaseError } from "./errors/domain.errors.js";
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
+import { dashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
 
 export const buildApp = async () => {
   const fastify = Fastify({
     logger: true,
     handlerTimeout: 10000,
-    bodyLimit: 65536
+    bodyLimit: 65536,
+    trustProxy: true
   });
+
+  await fastify.register(cookie);
 
   await fastify.register(cors, {
     origin: true,
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type"]
+    allowedHeaders: ["Content-Type"],
+    credentials: true
   });
 
   await fastify.register(fastifyEnv, envOptions);
@@ -94,6 +100,7 @@ export const buildApp = async () => {
 
   await fastify.register(websiteRoutes, { prefix: "/api/v1" });
   await fastify.register(eventRoutes, { prefix: "/api/v1" });
+  await fastify.register(dashboardRoutes, { prefix: "/api/v1/dashboard" });
 
   return fastify;
 };

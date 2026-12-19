@@ -1,3 +1,4 @@
 export * from "./schemas/website.js";
 export * from "./schemas/event.js";
 export * from "./rejection.js";
+export * from "./schemas/dashboard.js";

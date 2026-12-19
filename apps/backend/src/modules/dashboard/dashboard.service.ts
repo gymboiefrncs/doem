@@ -1,0 +1,18 @@
+import { UnauthorizedError } from "../../errors/domain.errors.js";
+import { hashSecret } from "../../utils/crypto.js";
+import { dashboardRepository } from "./dashboard.repository.js";
+
+type DashboardRepository = ReturnType<typeof dashboardRepository>;
+
+export const dashboardService = (repo: DashboardRepository, tokenSecret: string) => {
+  return {
+    async authenticate(dashboardToken: string) {
+      const dashboardTokenHash = hashSecret(dashboardToken, tokenSecret);
+      const websiteId = await repo.findWebsiteIdByDashboardTokenHash(dashboardTokenHash);
+
+      if (!websiteId) throw new UnauthorizedError("You are not authorized to access this resource");
+
+      return websiteId;
+    }
+  };
+};

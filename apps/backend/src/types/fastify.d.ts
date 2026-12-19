@@ -4,6 +4,9 @@ declare module "fastify" {
   interface FastifyInstance {
     config: EnvConfig;
   }
+  interface FastifyRequest {
+    websiteId?: string;
+  }
 }
 
 export {};
