@@ -29,7 +29,7 @@ export const createStorage = (db: IDBDatabase) => ({
   acknowledgeBatch: (batchId: string, results: EventResult[]) =>
     acknowledgeBatch(db, batchId, results),
   dropBatch: (batchId: string) => dropBatch(db, batchId),
-  recordBatchFailure: (batchId: string, retryAfterMs: number | null) =>
+  recordBatchFailure: (batchId: string, retryAfterMs: number | null = null) =>
     recordBatchFailure(db, batchId, retryAfterMs),
 
   getEarliestRetryAt: () => getEarliestRetryAt(db),
