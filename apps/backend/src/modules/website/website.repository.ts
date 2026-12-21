@@ -25,6 +25,8 @@ export const websiteRepository = (db: PostgresDb) => {
 
       const row = rows[0];
 
+      if (!row) throw new Error("Failed to insert website");
+
       return {
         id: row.id,
         name: row.name,
