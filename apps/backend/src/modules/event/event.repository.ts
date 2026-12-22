@@ -1,8 +1,15 @@
 import type { TrackEventInput } from "@doem/shared";
 import type { PoolClient } from "pg";
+import { DiscoveredPath, PathType } from "./event.helper.js";
 
 export type VisitorRow = Pick<TrackEventInput, "websiteId" | "visitorId">;
 export type SessionRow = Pick<TrackEventInput, "websiteId" | "sessionId" | "visitorId">;
+interface PropertyPathRow {
+  website_id: string;
+  event_name: string;
+  path: string[];
+  data_type: PathType;
+}
 
 export const eventKey = (websiteId: string, id: string) => `${websiteId}:${id}`;
 
@@ -136,6 +143,75 @@ export const eventRepository = () => {
       );
 
       return new Set(insertedEvents.map((row) => eventKey(row.website_id, row.event_id)));
+    },
+
+    async findPropertyPaths(
+      client: PoolClient,
+      discoveredPaths: DiscoveredPath[]
+    ): Promise<DiscoveredPath[]> {
+      if (discoveredPaths.length === 0) return [];
+
+      const websiteIds = discoveredPaths.map(({ websiteId }) => websiteId);
+      const eventNames = discoveredPaths.map(({ eventName }) => eventName);
+
+      const { rows } = await client.query<PropertyPathRow>(
+        `
+      SELECT
+        website_id,
+        event_name,
+        path,
+        data_type
+      FROM property_paths
+      WHERE EXISTS (
+        SELECT 1
+        FROM UNNEST($1::uuid[], $2::varchar[]) AS requested(website_id, event_name)
+        WHERE requested.website_id = property_paths.website_id
+          AND requested.event_name = property_paths.event_name
+      );
+    `,
+        [websiteIds, eventNames]
+      );
+
+      return rows.map((row) => ({
+        websiteId: row.website_id,
+        eventName: row.event_name,
+        path: row.path,
+        dataType: row.data_type
+      }));
+    },
+
+    async insertPropertyPaths(client: PoolClient, paths: DiscoveredPath[]): Promise<void> {
+      if (paths.length === 0) return;
+
+      const values: unknown[] = [];
+
+      const placeholders = paths.map((entry, index) => {
+        const offset = index * 4;
+
+        values.push(entry.websiteId, entry.eventName, entry.path, entry.dataType);
+
+        return `(
+          $${offset + 1}::uuid,
+          $${offset + 2}::varchar(255),
+          $${offset + 3}::text[],
+          $${offset + 4}::text
+        )`;
+      });
+
+      await client.query(
+        `
+          INSERT INTO property_paths (
+            website_id,
+            event_name,
+            path,
+            data_type
+          )
+          VALUES ${placeholders.join(", ")}
+          ON CONFLICT (website_id, event_name, path, data_type)
+          DO NOTHING;
+        `,
+        values
+      );
     }
   };
 };

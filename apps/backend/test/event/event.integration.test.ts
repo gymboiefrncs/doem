@@ -180,6 +180,64 @@ describe("eventService.trackBatch (service + real database)", () => {
         expect(await count(table, otherWebsiteId)).toBe(1);
       }
     });
+
+    it("stores discovered property paths alongside accepted events", async () => {
+      const input = ev({
+        eventName: "product_viewed",
+        properties: {
+          productId: "product-123",
+          price: 50000,
+          user: {
+            id: "user-123"
+          },
+          tags: ["sale", "featured"]
+        }
+      });
+
+      const result = await batch([input]);
+
+      expect(result).toMatchObject({
+        received: 1,
+        accepted: 1,
+        rejected: 0
+      });
+
+      // Original event properties remain intact.
+      const events = await rowsOf(
+        `
+          SELECT properties
+          FROM events
+          WHERE website_id = $1 AND event_id = $2
+        `,
+        [websiteId, input.eventId]
+      );
+
+      expect(events).toEqual([{ properties: input.properties }]);
+
+      // Discovered property paths are persisted in the catalog.
+      const paths = await rowsOf(
+        `
+          SELECT path, data_type
+          FROM property_paths
+          WHERE website_id = $1
+            AND event_name = $2
+        `,
+        [websiteId, input.eventName]
+      );
+
+      expect(paths).toHaveLength(6);
+
+      expect(paths).toEqual(
+        expect.arrayContaining([
+          { path: ["productId"], data_type: "string" },
+          { path: ["price"], data_type: "number" },
+          { path: ["user"], data_type: "object" },
+          { path: ["user", "id"], data_type: "string" },
+          { path: ["tags"], data_type: "array" },
+          { path: ["tags", "[]"], data_type: "string" }
+        ])
+      );
+    });
   });
 
   describe("duplicates and concurrency", () => {

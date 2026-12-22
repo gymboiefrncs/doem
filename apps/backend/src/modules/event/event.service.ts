@@ -4,11 +4,13 @@ import { eventKey, eventRepository, SessionRow, VisitorRow } from "./event.repos
 import { TransactionManager } from "../../utils/with-transaction.js";
 import {
   buildResponse,
+  collectPropertyPaths,
   collectVisitors,
   filterBySessionOwnership,
   filterByValidatedSessions,
   filterByValidation,
   filterByWebsite,
+  filterNewPropertyPaths,
   type Rejections
 } from "./event.helper.js";
 
@@ -55,6 +57,16 @@ export const eventService = (txManager: TransactionManager, repo: EventRepositor
             client,
             acceptedEvents.map(({ event }) => event)
           );
+        }
+
+        const discoveredPaths = collectPropertyPaths(acceptedEvents);
+
+        const existingPaths = await repo.findPropertyPaths(client, discoveredPaths);
+
+        const newPaths = filterNewPropertyPaths(discoveredPaths, existingPaths);
+
+        if (newPaths.length > 0) {
+          await repo.insertPropertyPaths(client, newPaths);
         }
       });
 
