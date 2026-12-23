@@ -6,9 +6,9 @@ import { authenticateDashboard } from "./dashboard.authenticate.js";
 import {
   DashboardTokenSchema,
   dashboardTokenSchema,
-  visitorParamsSchema,
-  VisitorsQuery,
-  visitorsQuerySchema
+  QueryDateSchema,
+  queryDateSchema,
+  websiteIdParamsSchema
 } from "@doem/shared";
 import { limitDashboardAccess } from "../../utils/rateLimiter.js";
 
@@ -33,15 +33,26 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     protectedRoutes.addHook("preHandler", authenticateDashboard(service));
 
     // Add protected routes here
-    fastify.get<{ Params: { websiteId: string }; Querystring: VisitorsQuery }>(
+    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
       "/websites/:websiteId/visitors",
       {
         schema: {
-          params: visitorParamsSchema,
-          querystring: visitorsQuerySchema
+          params: websiteIdParamsSchema,
+          querystring: queryDateSchema
         }
       },
       controller.getVisitors
+    );
+
+    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
+      "/websites/:websiteId/sessions",
+      {
+        schema: {
+          params: websiteIdParamsSchema,
+          querystring: queryDateSchema
+        }
+      },
+      controller.getSessions
     );
   });
 };

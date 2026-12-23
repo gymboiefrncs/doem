@@ -4,12 +4,12 @@ export const dashboardTokenSchema = z.object({
   dashboardToken: z.string().trim().min(1, "Invalid token").max(200, "Invalid token")
 });
 
-export const visitorsQuerySchema = z.object({
+export const queryDateSchema = z.object({
   from: z.iso.datetime({ offset: true }),
   to: z.iso.datetime({ offset: true })
 });
 
-export const visitorParamsSchema = z.object({
+export const websiteIdParamsSchema = z.object({
   websiteId: z.string().trim()
 });
 
@@ -20,6 +20,13 @@ export const visitorsResponseSchema = z.array(
   })
 );
 
+export const sessionsResponseSchema = z.array(
+  z.object({
+    date: z.string().trim(),
+    sessions: z.number()
+  })
+);
+
 export type VisitorResponse = z.infer<typeof visitorsResponseSchema>;
-export type VisitorsQuery = z.infer<typeof visitorsQuerySchema>;
+export type QueryDateSchema = z.infer<typeof queryDateSchema>;
 export type DashboardTokenSchema = z.infer<typeof dashboardTokenSchema>;

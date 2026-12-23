@@ -1,5 +1,5 @@
 import type { PostgresDb } from "@fastify/postgres";
-import { VisitorsCountRow } from "./dashboard.types.js";
+import { SessionsCountRow, VisitorsCountRow } from "./dashboard.types.js";
 
 export const dashboardRepository = (db: PostgresDb) => {
   return {
@@ -20,6 +20,26 @@ export const dashboardRepository = (db: PostgresDb) => {
           SELECT 
             (s.started_at AT TIME ZONE w.timezone)::date::text AS date,
             COUNT(DISTINCT s.visitor_id)::int AS visitors
+          FROM sessions s
+          JOIN websites w ON s.website_id = w.id
+          WHERE s.website_id = $1
+           AND s.started_at >= $2
+           AND s.started_at < $3
+          GROUP BY date
+          ORDER BY date
+        `,
+        [websiteId, startDate, endDate]
+      );
+
+      return rows;
+    },
+
+    async findSessionsCountByDate(websiteId: string, startDate: string, endDate: string) {
+      const { rows } = await db.query<SessionsCountRow>(
+        `
+          SELECT 
+            (s.started_at AT TIME ZONE w.timezone)::date::text AS date,
+            COUNT(*)::int AS sessions
           FROM sessions s
           JOIN websites w ON s.website_id = w.id
           WHERE s.website_id = $1

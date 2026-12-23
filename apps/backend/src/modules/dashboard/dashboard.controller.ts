@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
 import { dashboardService } from "./dashboard.service.js";
-import { DashboardTokenSchema, VisitorResponse, VisitorsQuery } from "@doem/shared";
+import { DashboardTokenSchema, QueryDateSchema, VisitorResponse } from "@doem/shared";
 import { resourceUsage } from "node:process";
 
 type DashboardService = ReturnType<typeof dashboardService>;
@@ -28,7 +28,7 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getVisitors(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: VisitorsQuery }>,
+      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<VisitorResponse> {
       const { websiteId } = request.params;
@@ -37,6 +37,18 @@ export const dashboardController = (service: DashboardService) => {
       const visitors = await service.getVisitorsByDate(websiteId, from, to);
 
       return reply.status(200).send(visitors);
+    },
+
+    async getSessions(
+      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      reply: FastifyReply
+    ): Promise<VisitorResponse> {
+      const { websiteId } = request.params;
+      const { from, to } = request.query;
+
+      const sessions = await service.getSessionsByDate(websiteId, from, to);
+
+      return reply.status(200).send(sessions);
     }
   };
 };
