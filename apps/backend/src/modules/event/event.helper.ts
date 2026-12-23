@@ -120,3 +120,197 @@ export const buildResponse = (
     result
   };
 };
+export type PathType = "string" | "number" | "boolean" | "object" | "array";
+
+export interface DiscoveredPath {
+  websiteId: string;
+  eventName: string;
+  path: string[];
+  dataType: PathType;
+}
+
+interface DiscoveryLimits {
+  maxDepth: number;
+  maxKeys: number;
+  maxKeyLength: number;
+}
+
+const DEFAULT_LIMITS: DiscoveryLimits = {
+  maxDepth: 4,
+  maxKeys: 100,
+  maxKeyLength: 64
+};
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  if (typeof val !== "object" || val === null || Array.isArray(val)) {
+    return false;
+  }
+
+  const prototype = Object.getPrototypeOf(val);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function getPrimitiveType(value: unknown): "string" | "number" | "boolean" | null {
+  if (typeof value === "string") return "string";
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "number" && Number.isFinite(value)) return "number";
+
+  return null;
+}
+
+function getHomogeneousPrimitiveArrayType(arr: unknown[]): "string" | "number" | "boolean" | null {
+  if (arr.length === 0) return null;
+
+  const firstType = getPrimitiveType(arr[0]);
+
+  if (!firstType) return null;
+
+  return arr.every((item) => getPrimitiveType(item) === firstType) ? firstType : null;
+}
+
+export function collectPropertyPaths(
+  acceptedEvents: IndexedEvents[],
+  limits: DiscoveryLimits = DEFAULT_LIMITS
+): DiscoveredPath[] {
+  const results: DiscoveredPath[] = [];
+  const seen = new Set<string>();
+
+  function addUnique(
+    websiteId: string,
+    eventName: string,
+    path: string[],
+    dataType: PathType
+  ): void {
+    const dedupeKey = JSON.stringify([websiteId, eventName, path, dataType]);
+
+    if (seen.has(dedupeKey)) return;
+
+    seen.add(dedupeKey);
+    results.push({ websiteId, eventName, path, dataType });
+  }
+
+  for (const { event } of acceptedEvents) {
+    const properties = event.properties ?? {};
+
+    let keyCount = 0;
+    let limitReached = false;
+
+    function walk(current: Record<string, unknown>, parentPath: string[], depth: number): void {
+      if (depth > limits.maxDepth || limitReached) return;
+
+      for (const [key, value] of Object.entries(current)) {
+        keyCount += 1;
+
+        if (keyCount > limits.maxKeys) {
+          limitReached = true;
+          return;
+        }
+
+        if (key.length > limits.maxKeyLength || value == null) {
+          continue;
+        }
+
+        const path = [...parentPath, key];
+
+        const primitiveType = getPrimitiveType(value);
+
+        if (primitiveType) {
+          addUnique(event.websiteId, event.eventName, path, primitiveType);
+          continue;
+        }
+
+        if (Array.isArray(value)) {
+          const elementType = getHomogeneousPrimitiveArrayType(value);
+
+          if (elementType) {
+            addUnique(event.websiteId, event.eventName, path, "array");
+            addUnique(event.websiteId, event.eventName, [...path, "[]"], elementType);
+          }
+
+          continue;
+        }
+
+        if (isPlainObject(value)) {
+          addUnique(event.websiteId, event.eventName, path, "object");
+          walk(value, path, depth + 1);
+        }
+      }
+    }
+
+    walk(properties, [], 0);
+  }
+
+  return results;
+}
+
+interface ExistingPropertyPath extends DiscoveredPath {}
+
+const MAX_PATHS_PER_EVENT = 200;
+
+export function filterNewPropertyPaths(
+  discoveredPaths: DiscoveredPath[],
+  existingPaths: ExistingPropertyPath[],
+  maxPaths = MAX_PATHS_PER_EVENT
+): DiscoveredPath[] {
+  const existingPathSets = new Map<string, Set<string>>();
+  const existingEntrySets = new Map<string, Set<string>>();
+
+  function getGroupKey(websiteId: string, eventName: string) {
+    return JSON.stringify([websiteId, eventName]);
+  }
+
+  function getPathKey(path: string[]) {
+    return JSON.stringify(path);
+  }
+
+  function getEntryKey(path: string[], dataType: PathType) {
+    return JSON.stringify([path, dataType]);
+  }
+
+  // Build sets from existing catalog entries.
+  for (const entry of existingPaths) {
+    const groupKey = getGroupKey(entry.websiteId, entry.eventName);
+
+    if (!existingPathSets.has(groupKey)) {
+      existingPathSets.set(groupKey, new Set());
+      existingEntrySets.set(groupKey, new Set());
+    }
+
+    existingPathSets.get(groupKey)!.add(getPathKey(entry.path));
+    existingEntrySets.get(groupKey)!.add(getEntryKey(entry.path, entry.dataType));
+  }
+
+  const result: DiscoveredPath[] = [];
+
+  for (const entry of discoveredPaths) {
+    const groupKey = getGroupKey(entry.websiteId, entry.eventName);
+
+    if (!existingPathSets.has(groupKey)) {
+      existingPathSets.set(groupKey, new Set());
+      existingEntrySets.set(groupKey, new Set());
+    }
+
+    const paths = existingPathSets.get(groupKey)!;
+    const entries = existingEntrySets.get(groupKey)!;
+
+    const pathKey = getPathKey(entry.path);
+    const entryKey = getEntryKey(entry.path, entry.dataType);
+
+    // Already have this exact path and type.
+    if (entries.has(entryKey)) continue;
+
+    // A new path consumes one catalog slot.
+    if (!paths.has(pathKey)) {
+      if (paths.size >= maxPaths) continue;
+
+      // Reserve the slot so another type for this path
+      // can also be accepted in the same batch.
+      paths.add(pathKey);
+    }
+
+    entries.add(entryKey);
+    result.push(entry);
+  }
+
+  return result;
+}
