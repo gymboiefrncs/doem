@@ -7,3 +7,8 @@ export interface SessionsCountRow {
   date: string;
   sessions: number;
 }
+
+export interface PageViewCount {
+  viewCount: number;
+  url: string;
+}

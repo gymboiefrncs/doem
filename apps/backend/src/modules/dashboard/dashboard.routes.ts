@@ -54,5 +54,16 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
       },
       controller.getSessions
     );
+
+    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
+      "/websites/:websiteId/pageViews",
+      {
+        schema: {
+          params: websiteIdParamsSchema,
+          querystring: queryDateSchema
+        }
+      },
+      controller.getPageViews
+    );
   });
 };

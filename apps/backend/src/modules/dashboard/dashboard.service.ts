@@ -21,6 +21,10 @@ export const dashboardService = (repo: DashboardRepository, tokenSecret: string)
 
     async getSessionsByDate(websiteId: string, startDate: string, endDate: string) {
       return repo.findSessionsCountByDate(websiteId, startDate, endDate);
+    },
+
+    async getPageViewsByDate(websiteId: string, startDate: string, endDate: string) {
+      return repo.findPageCount(websiteId, startDate, endDate);
     }
   };
 };

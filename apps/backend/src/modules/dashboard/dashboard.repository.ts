@@ -1,5 +1,5 @@
 import type { PostgresDb } from "@fastify/postgres";
-import { SessionsCountRow, VisitorsCountRow } from "./dashboard.types.js";
+import { PageViewCount, SessionsCountRow, VisitorsCountRow } from "./dashboard.types.js";
 
 export const dashboardRepository = (db: PostgresDb) => {
   return {
@@ -47,6 +47,25 @@ export const dashboardRepository = (db: PostgresDb) => {
            AND s.started_at < $3
           GROUP BY date
           ORDER BY date
+        `,
+        [websiteId, startDate, endDate]
+      );
+
+      return rows;
+    },
+
+    async findPageCount(websiteId: string, startDate: string, endDate: string) {
+      const { rows } = await db.query<PageViewCount>(
+        `
+          SELECT
+            COUNT(*)::int AS page_views,
+            url
+          FROM events
+          WHERE website_id = $1
+            AND occurred_at >= $2
+            AND occurred_at < $3
+          GROUP BY url
+          ORDER BY page_views DESC
         `,
         [websiteId, startDate, endDate]
       );

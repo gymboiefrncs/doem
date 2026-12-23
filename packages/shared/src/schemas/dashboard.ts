@@ -27,6 +27,14 @@ export const sessionsResponseSchema = z.array(
   })
 );
 
+export const pageViewCountResponseSchema = z.array(
+  z.object({
+    viewCount: z.number(),
+    url: z.string().trim()
+  })
+);
+
+export type PageViewCountResponse = z.infer<typeof pageViewCountResponseSchema>;
 export type VisitorResponse = z.infer<typeof visitorsResponseSchema>;
 export type QueryDateSchema = z.infer<typeof queryDateSchema>;
 export type DashboardTokenSchema = z.infer<typeof dashboardTokenSchema>;
