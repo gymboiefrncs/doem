@@ -13,6 +13,10 @@ export const dashboardService = (repo: DashboardRepository, tokenSecret: string)
       if (!websiteId) throw new UnauthorizedError("You are not authorized to access this resource");
 
       return websiteId;
+    },
+
+    async getVisitorsByDate(websiteId: string, startDate: string, endDate: string) {
+      return repo.findVisitorsCountByDate(websiteId, startDate, endDate);
     }
   };
 };

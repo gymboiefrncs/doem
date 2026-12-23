@@ -3,7 +3,13 @@ import { dashboardRepository } from "./dashboard.repository.js";
 import { dashboardService } from "./dashboard.service.js";
 import { dashboardController } from "./dashboard.controller.js";
 import { authenticateDashboard } from "./dashboard.authenticate.js";
-import { DashboardTokenSchema, dashboardTokenSchema } from "@doem/shared";
+import {
+  DashboardTokenSchema,
+  dashboardTokenSchema,
+  visitorParamsSchema,
+  VisitorsQuery,
+  visitorsQuerySchema
+} from "@doem/shared";
 import { limitDashboardAccess } from "../../utils/rateLimiter.js";
 
 export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
@@ -27,5 +33,15 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     protectedRoutes.addHook("preHandler", authenticateDashboard(service));
 
     // Add protected routes here
+    fastify.get<{ Params: { websiteId: string }; Querystring: VisitorsQuery }>(
+      "/websites/:websiteId/visitors",
+      {
+        schema: {
+          params: visitorParamsSchema,
+          querystring: visitorsQuerySchema
+        }
+      },
+      controller.getVisitors
+    );
   });
 };

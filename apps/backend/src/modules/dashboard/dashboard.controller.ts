@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
 import { dashboardService } from "./dashboard.service.js";
-import { DashboardTokenSchema } from "@doem/shared";
+import { DashboardTokenSchema, VisitorResponse, VisitorsQuery } from "@doem/shared";
+import { resourceUsage } from "node:process";
 
 type DashboardService = ReturnType<typeof dashboardService>;
 
@@ -24,6 +25,18 @@ export const dashboardController = (service: DashboardService) => {
     },
     async clearAccess(_: unknown, reply: FastifyReply) {
       return reply.clearCookie("dashboard_token", { path: "/api/v1/dashboard" }).code(204).send();
+    },
+
+    async getVisitors(
+      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: VisitorsQuery }>,
+      reply: FastifyReply
+    ): Promise<VisitorResponse> {
+      const { websiteId } = request.params;
+      const { from, to } = request.query;
+
+      const visitors = await service.getVisitorsByDate(websiteId, from, to);
+
+      return reply.status(200).send(visitors);
     }
   };
 };
