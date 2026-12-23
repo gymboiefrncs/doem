@@ -27,14 +27,24 @@ export const sessionsResponseSchema = z.array(
   })
 );
 
-export const pageViewCountResponseSchema = z.array(
+export const pageViewCountTopURLResponseSchema = z.array(
   z.object({
     viewCount: z.number(),
     url: z.string().trim()
   })
 );
 
-export type PageViewCountResponse = z.infer<typeof pageViewCountResponseSchema>;
+export const pageViewCountTopReferrerResponseSchema = z.array(
+  z.object({
+    viewCount: z.number(),
+    referrer: z.string().trim()
+  })
+);
+
+export type PageViewCountTopReferrerResponse = z.infer<
+  typeof pageViewCountTopReferrerResponseSchema
+>;
+export type PageViewCountTopURLResponse = z.infer<typeof pageViewCountTopURLResponseSchema>;
 export type VisitorResponse = z.infer<typeof visitorsResponseSchema>;
 export type QueryDateSchema = z.infer<typeof queryDateSchema>;
 export type DashboardTokenSchema = z.infer<typeof dashboardTokenSchema>;

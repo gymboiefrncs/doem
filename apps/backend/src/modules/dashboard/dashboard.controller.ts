@@ -2,12 +2,11 @@ import { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
 import { dashboardService } from "./dashboard.service.js";
 import {
   DashboardTokenSchema,
-  PageViewCountResponse,
+  PageViewCountTopReferrerResponse,
+  PageViewCountTopURLResponse,
   QueryDateSchema,
   VisitorResponse
 } from "@doem/shared";
-import { resourceUsage } from "node:process";
-import { PageViewCount } from "./dashboard.types.js";
 
 type DashboardService = ReturnType<typeof dashboardService>;
 
@@ -57,14 +56,26 @@ export const dashboardController = (service: DashboardService) => {
       return reply.status(200).send(sessions);
     },
 
-    async getPageViews(
+    async getPageViewsTopURL(
       request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
       reply: FastifyReply
-    ): Promise<PageViewCountResponse> {
+    ): Promise<PageViewCountTopURLResponse> {
       const { websiteId } = request.params;
       const { from, to } = request.query;
 
-      const pageViews = await service.getPageViewsByDate(websiteId, from, to);
+      const pageViews = await service.getPageViewsTopURLByDate(websiteId, from, to);
+
+      return reply.status(200).send(pageViews);
+    },
+
+    async getPageViewsTopReferrer(
+      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      reply: FastifyReply
+    ): Promise<PageViewCountTopReferrerResponse> {
+      const { websiteId } = request.params;
+      const { from, to } = request.query;
+
+      const pageViews = await service.getPageViewsTopReferrerByDate(websiteId, from, to);
 
       return reply.status(200).send(pageViews);
     }

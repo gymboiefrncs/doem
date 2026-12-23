@@ -63,7 +63,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
           querystring: queryDateSchema
         }
       },
-      controller.getPageViews
+      controller.getPageViewsTopURL
     );
   });
 };

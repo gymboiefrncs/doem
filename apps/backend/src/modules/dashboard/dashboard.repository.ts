@@ -1,5 +1,10 @@
 import type { PostgresDb } from "@fastify/postgres";
-import { PageViewCount, SessionsCountRow, VisitorsCountRow } from "./dashboard.types.js";
+import {
+  PageViewCountTopReferrerRow,
+  PageViewCountTopURLRow,
+  SessionsCountRow,
+  VisitorsCountRow
+} from "./dashboard.types.js";
 
 export const dashboardRepository = (db: PostgresDb) => {
   return {
@@ -54,8 +59,8 @@ export const dashboardRepository = (db: PostgresDb) => {
       return rows;
     },
 
-    async findPageCount(websiteId: string, startDate: string, endDate: string) {
-      const { rows } = await db.query<PageViewCount>(
+    async findPageCountTopURL(websiteId: string, startDate: string, endDate: string) {
+      const { rows } = await db.query<PageViewCountTopURLRow>(
         `
           SELECT
             COUNT(*)::int AS page_views,
@@ -65,6 +70,26 @@ export const dashboardRepository = (db: PostgresDb) => {
             AND occurred_at >= $2
             AND occurred_at < $3
           GROUP BY url
+          ORDER BY page_views DESC
+        `,
+        [websiteId, startDate, endDate]
+      );
+
+      return rows;
+    },
+
+    async findPageCountTopReferrer(websiteId: string, startDate: string, endDate: string) {
+      const { rows } = await db.query<PageViewCountTopReferrerRow>(
+        `
+          SELECT
+            COUNT(*)::int AS page_views,
+            referrer
+          FROM events
+          WHERE website_id = $1
+            AND occurred_at >= $2
+            AND occurred_at < $3
+            AND referrer IS NOT NULL
+          GROUP BY referrer
           ORDER BY page_views DESC
         `,
         [websiteId, startDate, endDate]
