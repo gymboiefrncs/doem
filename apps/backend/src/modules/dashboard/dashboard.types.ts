@@ -9,11 +9,11 @@ export interface SessionsCountRow {
 }
 
 export interface PageViewCountTopURLRow {
-  viewCount: number;
+  page_views: number;
   url: string;
 }
 
 export interface PageViewCountTopReferrerRow {
-  viewCount: number;
-  referrer: string;
+  page_views: number;
+  referrer: string | null;
 }

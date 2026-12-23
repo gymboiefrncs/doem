@@ -62,40 +62,54 @@ export const dashboardRepository = (db: PostgresDb) => {
     async findPageCountTopURL(websiteId: string, startDate: string, endDate: string) {
       const { rows } = await db.query<PageViewCountTopURLRow>(
         `
-          SELECT
-            COUNT(*)::int AS page_views,
-            url
-          FROM events
-          WHERE website_id = $1
-            AND occurred_at >= $2
-            AND occurred_at < $3
-          GROUP BY url
-          ORDER BY page_views DESC
+        SELECT split_part(split_part(url, '#', 1), '?', 1) AS url,
+                COUNT(*)::int AS page_views
+        FROM events
+        WHERE website_id = $1
+          AND event_name = 'page_view'
+          AND occurred_at >= $2
+          AND occurred_at < $3
+        GROUP BY 1
+        ORDER BY views DESC
+        LIMIT 10
         `,
         [websiteId, startDate, endDate]
       );
 
-      return rows;
+      return rows.map((row) => ({
+        viewCount: row.page_views,
+        page: row.url
+      }));
     },
 
     async findPageCountTopReferrer(websiteId: string, startDate: string, endDate: string) {
       const { rows } = await db.query<PageViewCountTopReferrerRow>(
         `
+        WITH pv AS (
           SELECT
-            COUNT(*)::int AS page_views,
-            referrer
-          FROM events
-          WHERE website_id = $1
-            AND occurred_at >= $2
-            AND occurred_at < $3
-            AND referrer IS NOT NULL
-          GROUP BY referrer
-          ORDER BY page_views DESC
+            regexp_replace(substring(e.referrer from '^https?://([^/:?#]+)'), '^www\.', '') AS host,
+            regexp_replace(w.domain, '^www\.', '') AS site
+          FROM events e
+          JOIN websites w ON w.id = e.website_id
+          WHERE e.website_id = $1
+            AND e.event_name = 'page_view'
+            AND e.occurred_at >= $2
+            AND e.occurred_at < $3
+        )
+        SELECT host AS referrer, COUNT(*)::int AS page_views
+        FROM pv
+        WHERE host IS NULL OR host <> site
+        GROUP BY host
+        ORDER BY page_views DESC
+        LIMIT 10
         `,
         [websiteId, startDate, endDate]
       );
 
-      return rows;
+      return rows.map((row) => ({
+        viewCount: row.page_views,
+        referrer: row.referrer
+      }));
     }
   };
 };

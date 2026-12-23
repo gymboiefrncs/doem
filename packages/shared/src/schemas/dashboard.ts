@@ -30,14 +30,14 @@ export const sessionsResponseSchema = z.array(
 export const pageViewCountTopURLResponseSchema = z.array(
   z.object({
     viewCount: z.number(),
-    url: z.string().trim()
+    page: z.string().trim()
   })
 );
 
 export const pageViewCountTopReferrerResponseSchema = z.array(
   z.object({
     viewCount: z.number(),
-    referrer: z.string().trim()
+    referrer: z.string().nullable()
   })
 );
 
