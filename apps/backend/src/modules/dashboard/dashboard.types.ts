@@ -17,3 +17,8 @@ export interface PageViewCountTopReferrerRow {
   page_views: number;
   referrer: string | null;
 }
+
+export interface VisitorStatusRow {
+  returning_visitor: number;
+  new_visitor: number;
+}

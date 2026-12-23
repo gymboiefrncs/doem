@@ -29,6 +29,10 @@ export const dashboardService = (repo: DashboardRepository, tokenSecret: string)
 
     async getPageViewsTopReferrerByDate(websiteId: string, startDate: string, endDate: string) {
       return repo.findPageCountTopReferrer(websiteId, startDate, endDate);
+    },
+
+    async getVisitorStatus(websiteId: string, startDate: string, endDate: string) {
+      return repo.findNewAndReturningVisitors(websiteId, startDate, endDate);
     }
   };
 };

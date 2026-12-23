@@ -3,7 +3,8 @@ import {
   PageViewCountTopReferrerRow,
   PageViewCountTopURLRow,
   SessionsCountRow,
-  VisitorsCountRow
+  VisitorsCountRow,
+  VisitorStatusRow
 } from "./dashboard.types.js";
 
 export const dashboardRepository = (db: PostgresDb) => {
@@ -109,6 +110,32 @@ export const dashboardRepository = (db: PostgresDb) => {
       return rows.map((row) => ({
         viewCount: row.page_views,
         referrer: row.referrer
+      }));
+    },
+
+    async findNewAndReturningVisitors(websiteId: string, startDate: string, endDate: string) {
+      const { rows } = await db.query<VisitorStatusRow>(
+        `
+          WITH active_visitors AS (
+            SELECT DISTINCT v.visitor_id, v.first_seen_at
+            FROM events e
+            JOIN visitors v
+              ON e.visitor_id = v.visitor_id AND e.website_d = v.website_id
+            WHERE e.occurred_at >= $2
+              AND e.occurred_at < $3
+              AND v.website_id = $1
+          )
+          SELECT
+            COUNT(CASE WHEN first_seen_at < $2 THEN 1 END) as returning_visitor,
+            COUNT(CASE WHEN first_seen_at >= $2 THEN 1 END) as new_visitor
+          FROM active_visitors
+        `,
+        [websiteId, startDate, endDate]
+      );
+
+      return rows.map((row) => ({
+        returningVisitorCount: row.returning_visitor,
+        newVisitorCount: row.new_visitor
       }));
     }
   };

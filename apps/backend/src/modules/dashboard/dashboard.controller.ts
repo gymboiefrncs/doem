@@ -78,6 +78,18 @@ export const dashboardController = (service: DashboardService) => {
       const pageViews = await service.getPageViewsTopReferrerByDate(websiteId, from, to);
 
       return reply.status(200).send(pageViews);
+    },
+
+    async getVisitorStatus(
+      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      reply: FastifyReply
+    ): Promise<PageViewCountTopReferrerResponse> {
+      const { websiteId } = request.params;
+      const { from, to } = request.query;
+
+      const visitors = await service.getVisitorStatus(websiteId, from, to);
+
+      return reply.status(200).send(visitors);
     }
   };
 };

@@ -41,6 +41,12 @@ export const pageViewCountTopReferrerResponseSchema = z.array(
   })
 );
 
+export const visitorStatusSchema = z.object({
+  returningVisitorCount: z.number(),
+  newVisitorCount: z.number()
+});
+
+export type VisitorStatus = z.infer<typeof visitorStatusSchema>;
 export type PageViewCountTopReferrerResponse = z.infer<
   typeof pageViewCountTopReferrerResponseSchema
 >;
