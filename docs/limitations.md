@@ -28,6 +28,7 @@ There are no user accounts. Website owner access is a **dashboard token** and a 
 - There is no email-based recovery.
 - There is no multi-user access or account management.
 - Credentials are only stored as hashes and cannot be shown again.
+- The dashboard read endpoints do not check these credentials yet, so analytics are **not private**. See [known bugs](./architecture.md#dashboard-read-bugs).
 
 ## Browser and SDK limitations
 
@@ -73,4 +74,5 @@ The SDK writes warnings and errors to the browser console, for example when an e
 
 - Counts depend on the SDK loading and running. Visitors with blocked scripts or cleared storage are undercounted or recounted.
 - Events dropped for the reasons listed under [Event delivery](#event-delivery) are not counted.
+- Days without data are left out of the daily reports rather than shown as zero.
 - Page views in single-page apps depend on how the router changes the URL (see [Automatic page views](#automatic-page-views)).

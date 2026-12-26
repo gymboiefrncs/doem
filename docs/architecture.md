@@ -13,14 +13,16 @@ How to install and call the tracker is covered in [`sdk-usage.md`](./sdk-usage.m
 
 ### What exists today
 
-| Area                                                                                                                                                                         | Status on this branch                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Website registration (`POST /api/v1/websites`)                                                                                                                               | Implemented                                                                               |
-| Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                                                                                             | Implemented                                                                               |
-| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, expiry and a storage cap, automatic page views, global `doem` with loader snippet | Implemented                                                                               |
-| Analytics read endpoints and dashboard                                                                                                                                       | **Not implemented**                                                                       |
-| Dashboard authentication and credential recovery                                                                                                                             | **Not implemented** (credentials are generated and stored, but nothing verifies them yet) |
-| Rate limiting and ingestion abuse protection                                                                                                                                 | **Not implemented**                                                                       |
+| Area                                                                                                                                                                         | Status on this branch                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Website registration (`POST /api/v1/websites`)                                                                                                                               | Implemented                                                                             |
+| Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                                                                                             | Implemented                                                                             |
+| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, expiry and a storage cap, automatic page views, global `doem` with loader snippet | Implemented                                                                             |
+| Dashboard read endpoints ([details](#dashboard-reads))                                                                                                                       | Partial, with [known bugs](#dashboard-read-bugs)                                        |
+| Dashboard UI                                                                                                                                                                 | **Not implemented**                                                                     |
+| Dashboard sign-in and sign-out with the dashboard token                                                                                                                      | Implemented                                                                             |
+| Credential recovery                                                                                                                                                          | **Not implemented** (the recovery key is generated and stored, but nothing verifies it) |
+| Rate limiting (registration, ingestion, sign-in; in memory, per instance)                                                                                                    | Implemented                                                                             |
 
 ### System diagram
 
@@ -71,6 +73,8 @@ Each feature is a module with the same layering: routes → controller → servi
 | App assembly: CORS, env, Postgres plugin, global error handler                                   | `src/app.ts`, `src/server.ts`   |
 | Env validation (`DATABASE_URL`, `TOKEN_SECRET`, `PORT`)                                          | `src/config/env.ts`             |
 | Website registration                                                                             | `src/modules/website/`          |
+| Dashboard sign-in and analytics reads                                                            | `src/modules/dashboard/`        |
+| Rate limiting                                                                                    | `src/utils/rateLimiter.ts`      |
 | Event ingestion (service orchestrates, helpers filter and build responses, repository holds SQL) | `src/modules/event/`            |
 | Transaction helper                                                                               | `src/utils/with-transaction.ts` |
 | Secret generation and HMAC hashing                                                               | `src/utils/crypto.ts`           |
@@ -101,7 +105,7 @@ Each feature is a module with the same layering: routes → controller → servi
 
 ### Shared (`packages/shared/src`)
 
-`schemas/event.ts` (event and batch contracts) and `schemas/website.ts` (registration contracts).
+`schemas/event.ts` (event and batch contracts), `schemas/website.ts` (registration contracts) and `schemas/dashboard.ts` (sign-in, read query and read response contracts).
 
 ## Core flows
 
@@ -218,6 +222,40 @@ A rejected event carries a code from the registry in `packages/shared/src/reject
 | `INVALID_EVENT`            | No        | Event failed validation.                          |
 
 All three are final today. `retryable: true` is for rejections that can clear up later, such as a rate-limit window. To add a rule, add one entry to the registry and one check in the backend.
+
+### Dashboard reads
+
+`POST /api/v1/dashboard/access` takes `{ "dashboardToken": "..." }` and, if it is valid, sets an HTTP-only `dashboard_token` cookie for 7 days. `DELETE` on the same path clears it.
+
+The read endpoints are `GET /api/v1/dashboard/websites/:websiteId/<name>?from=...&to=...`. They are meant to require that cookie, but **currently do not** (see [known bugs](#dashboard-read-bugs)).
+
+`from` and `to` are required ISO 8601 datetimes with `Z` or an offset. `from` is inclusive and `to` is exclusive. A missing or malformed value returns `400`. Encode `+` in an offset as `%2B`.
+
+| `<name>`        | Response                                               | Notes                                                                                               |
+| --------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `visitors`      | `[{ date, visitors }]`, by date                        | Distinct visitors with a session started that day.                                                  |
+| `sessions`      | `[{ date, sessions }]`, by date                        | Sessions started that day.                                                                          |
+| `pageViews`     | `[{ page, viewCount }]`, top 10                        | `page_view` events by URL, without query string or hash. **Currently returns `500`.**               |
+| `visitorStatus` | `[{ newVisitorCount, returningVisitorCount }]`         | New means first seen at or after `from`. **Currently returns `500`.**                               |
+| `busiestDays`   | `[{ weekday, hour, sessions }]`, by weekday, then hour | Distinct sessions with any event. `weekday` is ISO (1 = Monday). Only slots with data are returned. |
+
+- Dates, weekdays and hours are in the website's timezone. Days without data are left out.
+- `visitors` and `sessions` filter on `sessions.started_at`, which is when the backend first stored the session. `pageViews` and `busiestDays` filter on `events.occurred_at`, the client's time. An event delivered late can therefore fall on different days in different reports.
+
+A top referrers query also exists (`findPageCountTopReferrer`), but **no route exposes it**. It returns up to 10 `{ referrer, viewCount }` rows for `page_view` events: the referrer's host without `www.`, or `null` for direct visits, leaving out the website's own domain.
+
+#### Dashboard read bugs
+
+Each one has a test marked `it.fails` in `apps/backend/test/dashboard/`.
+
+| Bug                                                                           | Effect                                                                                         | Likely fix                                                                  |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Read routes are registered on `fastify`, not `protectedRoutes`                | **No authentication.** Anyone who knows a Website ID, which is public, can read its analytics. | Register them on `protectedRoutes`.                                         |
+| `:websiteId` is not compared with the signed-in website                       | Once authentication runs, an owner could still read other websites.                            | Compare it with `request.websiteId`.                                        |
+| `pageViews` orders by `views`, which does not exist                           | Always `500`.                                                                                  | Order by `page_views`.                                                      |
+| `visitorStatus` joins on `e.website_d` and `e.visitor_id`, which do not exist | Always `500`.                                                                                  | Join `events` to `sessions`, then `visitors`, and cast the counts to `int`. |
+| `websiteId` is validated only as a string                                     | A value that is not a UUID returns `500`.                                                      | Validate it as a UUID.                                                      |
+| `\.` in the referrer query's template string reaches SQL as `.`               | A host such as `www2.example.org` is cut to `.example.org`.                                    | Write `\\.` in the source.                                                  |
 
 ## SDK delivery pipeline
 
@@ -393,6 +431,7 @@ erDiagram
 - The **dashboard token** and **recovery key** are independent secrets, stored only as hashes.
 - Visitor and session IDs are pseudonymous, not verified identities.
 - Ingestion checks that the website exists and that sessions belong to the claimed visitor.
+- **The dashboard read endpoints are not protected yet.** Do not deploy them until the [known bugs](#dashboard-read-bugs) are fixed.
 
 ## Known gaps
 
