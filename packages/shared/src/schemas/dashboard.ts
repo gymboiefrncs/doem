@@ -41,6 +41,14 @@ export const pageViewCountTopReferrerResponseSchema = z.array(
   })
 );
 
+export const busiestDaysResponse = z.array(
+  z.object({
+    weekday: z.number(),
+    hour: z.number(),
+    sessions: z.number()
+  })
+);
+
 export const visitorStatusSchema = z.object({
   returningVisitorCount: z.number(),
   newVisitorCount: z.number()
@@ -50,6 +58,7 @@ export type VisitorStatus = z.infer<typeof visitorStatusSchema>;
 export type PageViewCountTopReferrerResponse = z.infer<
   typeof pageViewCountTopReferrerResponseSchema
 >;
+export type BusiestDaysResponse = z.infer<typeof busiestDaysResponse>;
 export type PageViewCountTopURLResponse = z.infer<typeof pageViewCountTopURLResponseSchema>;
 export type VisitorResponse = z.infer<typeof visitorsResponseSchema>;
 export type QueryDateSchema = z.infer<typeof queryDateSchema>;

@@ -1,5 +1,6 @@
 import type { PostgresDb } from "@fastify/postgres";
 import {
+  BusiestDaysRow,
   PageViewCountTopReferrerRow,
   PageViewCountTopURLRow,
   SessionsCountRow,
@@ -137,6 +138,27 @@ export const dashboardRepository = (db: PostgresDb) => {
         returningVisitorCount: row.returning_visitor,
         newVisitorCount: row.new_visitor
       }));
+    },
+
+    async findBusiestDays(websiteId: string, startDate: string, endDate: string) {
+      const { rows } = await db.query<BusiestDaysRow>(
+        `
+        SELECT
+          EXTRACT(ISODOW FROM e.occurred_at AT TIME ZONE w.timezone)::int AS weekday,
+          EXTRACT(HOUR FROM e.occurred_at AT TIME ZONE w.timezone)::int AS hour,
+          COUNT(DISTINCT e.session_id)::int AS sessions
+        FROM events e
+        JOIN websites w ON w.id = e.website_id
+        WHERE e.website_id = $1
+          AND e.occurred_at >= $2
+          AND e.occurred_at < $3
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+        `,
+        [websiteId, startDate, endDate]
+      );
+
+      return rows;
     }
   };
 };

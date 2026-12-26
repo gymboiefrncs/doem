@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest, RouteHandler } from "fastify";
 import { dashboardService } from "./dashboard.service.js";
 import {
+  BusiestDaysResponse,
   DashboardTokenSchema,
   PageViewCountTopReferrerResponse,
   PageViewCountTopURLResponse,
@@ -90,6 +91,18 @@ export const dashboardController = (service: DashboardService) => {
       const visitors = await service.getVisitorStatus(websiteId, from, to);
 
       return reply.status(200).send(visitors);
+    },
+
+    async getBusiestDays(
+      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      reply: FastifyReply
+    ): Promise<BusiestDaysResponse> {
+      const { websiteId } = request.params;
+      const { from, to } = request.query;
+
+      const busiestDay = await service.getBusiestDays(websiteId, from, to);
+
+      return reply.status(200).send(busiestDay);
     }
   };
 };

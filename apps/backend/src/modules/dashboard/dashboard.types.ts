@@ -22,3 +22,9 @@ export interface VisitorStatusRow {
   returning_visitor: number;
   new_visitor: number;
 }
+
+export interface BusiestDaysRow {
+  weekday: number;
+  hour: number;
+  sessions: number;
+}

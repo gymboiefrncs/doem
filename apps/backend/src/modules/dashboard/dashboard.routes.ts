@@ -76,5 +76,16 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
       },
       controller.getVisitorStatus
     );
+
+    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
+      "/websites/:websiteId/busiestDays",
+      {
+        schema: {
+          params: websiteIdParamsSchema,
+          querystring: queryDateSchema
+        }
+      },
+      controller.getBusiestDays
+    );
   });
 };
