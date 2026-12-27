@@ -54,6 +54,16 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     );
 
     protectedRoutes.get<{ Querystring: QueryDateSchema }>(
+      "/websites/referrer",
+      {
+        schema: {
+          querystring: queryDateSchema
+        }
+      },
+      controller.getPageViewsTopReferrer
+    );
+
+    protectedRoutes.get<{ Querystring: QueryDateSchema }>(
       "/websites/pageViews",
       {
         schema: {
