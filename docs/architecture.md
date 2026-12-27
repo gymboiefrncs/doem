@@ -246,7 +246,7 @@ A top referrers query also exists (`findPageCountTopReferrer`), but **no route e
 
 #### Known bug
 
-The referrer query writes `\.` inside a JavaScript template string, so SQL receives `.` and `^www.` matches any character. A host such as `www2.example.org` is cut to `.example.org`. It has a test marked `it.fails` in `apps/backend/test/dashboard/`.
+The referrer query writes `\.` inside a JavaScript template string, so SQL receives `.` and `^www.` matches any character. A host such as `www2.example.org` is cut to `.example.org`.
 
 ## SDK delivery pipeline
 

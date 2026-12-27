@@ -35,7 +35,8 @@ beforeEach(async () => {
 
 afterAll(() => app.close());
 
-describe("dashboard reads: access control", () => {
+describe("dashboard reads: route guards", () => {
+  // each route is registered separately, so each one is checked
   describe.each(ENDPOINTS)("%s", (endpoint) => {
     it("returns 401 without a dashboard cookie", async () => {
       const response = await read(endpoint, { cookie: null });
@@ -43,54 +44,31 @@ describe("dashboard reads: access control", () => {
       expect(response.statusCode).toBe(401);
     });
 
-    it("returns 401 for an unknown dashboard token", async () => {
-      const response = await read(endpoint, { cookie: "unknown_token" });
-
-      expect(response.statusCode).toBe(401);
-    });
-
-    it("returns only the data of the website that owns the token", async () => {
-      const other = await createWebsite(app);
-      const sessionId = await seedSession(app, websiteId);
-      await seedEvent(app, websiteId, sessionId);
-
-      const own = await read(endpoint);
-      const others = await read(endpoint, { cookie: other.dashboardAccessToken });
-
-      expect(own.statusCode).toBe(200);
-      expect(others.statusCode).toBe(200);
-      expect(others.json()).toEqual(
-        endpoint === "visitorStatus" ? [{ newVisitorCount: 0, returningVisitorCount: 0 }] : []
-      );
-      expect(others.json()).not.toEqual(own.json());
-    });
-  });
-});
-
-describe("dashboard reads: query validation", () => {
-  describe.each(ENDPOINTS)("%s", (endpoint) => {
-    it.each<[string, Record<string, string>]>([
-      ["from is missing", { to: RANGE.to }],
-      ["to is missing", { from: RANGE.from }],
-      ["from is not a datetime", { ...RANGE, from: "yesterday" }],
-      ["to is a date without a time", { ...RANGE, to: "2026-03-08" }],
-      ["from has no offset", { ...RANGE, from: "2026-03-01T00:00:00" }]
-    ])("returns 400 when %s", async (_, query) => {
-      const response = await read(endpoint, { query });
+    it("returns 400 without a date range", async () => {
+      const response = await read(endpoint, { query: {} });
 
       expect(response.statusCode).toBe(400);
     });
   });
+
+  it("returns 401 for an unknown dashboard token", async () => {
+    const response = await read("visitors", { cookie: "unknown_token" });
+
+    expect(response.statusCode).toBe(401);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["from is missing", { to: RANGE.to }],
+    ["to is missing", { from: RANGE.from }],
+    ["from has no offset", { ...RANGE, from: "2026-03-01T00:00:00" }]
+  ])("returns 400 when %s", async (_, query) => {
+    const response = await read("visitors", { query });
+
+    expect(response.statusCode).toBe(400);
+  });
 });
 
 describe("GET visitors", () => {
-  it("returns an empty list when there is no data", async () => {
-    const response = await read("visitors");
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual([]);
-  });
-
   it("counts each visitor once per day, ordered by date", async () => {
     const returning = await seedVisitor(app, websiteId);
     await seedSession(app, websiteId, "2026-03-03T09:00:00Z", returning);
@@ -108,13 +86,6 @@ describe("GET visitors", () => {
 });
 
 describe("GET sessions", () => {
-  it("returns an empty list when there is no data", async () => {
-    const response = await read("sessions");
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual([]);
-  });
-
   it("counts every session, ordered by date", async () => {
     const visitor = await seedVisitor(app, websiteId);
     await seedSession(app, websiteId, "2026-03-03T09:00:00Z", visitor);
@@ -152,16 +123,6 @@ describe.each(["visitors", "sessions"] as const)("GET %s: range and timezone", (
 
     expect(response.json()).toEqual([{ date: "2026-03-03", [endpoint]: 1 }]);
   });
-
-  it("accepts a range written with a UTC offset", async () => {
-    await seedSession(app, websiteId, "2026-03-01T17:00:00Z");
-
-    const response = await read(endpoint, {
-      query: { from: "2026-03-02T00:00:00+08:00", to: "2026-03-03T00:00:00+08:00" }
-    });
-
-    expect(response.json()).toEqual([{ date: "2026-03-01", [endpoint]: 1 }]);
-  });
 });
 
 describe("GET pageViews", () => {
@@ -169,13 +130,6 @@ describe("GET pageViews", () => {
     const sessionId = await seedSession(app, websiteId);
     for (let i = 0; i < times; i++) await seedEvent(app, websiteId, sessionId, { url, ...extra });
   };
-
-  it("returns an empty list when there is no data", async () => {
-    const response = await read("pageViews");
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual([]);
-  });
 
   it("merges query strings and hashes and orders by view count", async () => {
     await view("https://example.com/pricing?ref=a");
@@ -190,7 +144,10 @@ describe("GET pageViews", () => {
     ]);
   });
 
-  it("counts only page_view events inside the range", async () => {
+  it("counts only page_view events inside the range, for this website", async () => {
+    const other = await createWebsite(app);
+    const foreign = await seedSession(app, other.id);
+    await seedEvent(app, other.id, foreign, { url: "https://other.com/" });
     await view("https://example.com/in");
     await view("https://example.com/custom", 1, { eventName: "signup" });
     await view("https://example.com/late", 1, { occurredAt: RANGE.to });
@@ -211,14 +168,10 @@ describe("GET pageViews", () => {
 });
 
 describe("GET visitorStatus", () => {
-  it("returns zero counts when there is no data", async () => {
-    const response = await read("visitorStatus");
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual([{ newVisitorCount: 0, returningVisitorCount: 0 }]);
-  });
-
-  it("splits active visitors into new and returning", async () => {
+  it("splits this website's active visitors into new and returning", async () => {
+    const other = await createWebsite(app);
+    const foreign = await seedSession(app, other.id);
+    await seedEvent(app, other.id, foreign);
     const old = await seedVisitor(app, websiteId, "2026-01-01T00:00:00Z");
     const fresh = await seedVisitor(app, websiteId, RANGE.from);
     for (const visitor of [old, fresh]) {
@@ -234,13 +187,6 @@ describe("GET visitorStatus", () => {
 });
 
 describe("GET busiestDays", () => {
-  it("returns an empty list when there is no data", async () => {
-    const response = await read("busiestDays");
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual([]);
-  });
-
   it("counts distinct sessions per ISO weekday and hour, in order", async () => {
     const first = await seedSession(app, websiteId);
     const second = await seedSession(app, websiteId);

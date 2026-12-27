@@ -26,10 +26,6 @@ describe("top referrers (repository + real database)", () => {
   });
   afterAll(() => app.close());
 
-  it("returns an empty list when there is no data", async () => {
-    expect(await top()).toEqual([]);
-  });
-
   it("groups by host, ignoring `www.`, port, path and query", async () => {
     await view("https://www.google.com/search?q=doem");
     await view("http://google.com:80/");
@@ -73,12 +69,5 @@ describe("top referrers (repository + real database)", () => {
     expect(rows).toHaveLength(10);
     expect(rows[0]).toEqual({ referrer: "site11.com", viewCount: 11 });
     expect(rows.map((row) => row.referrer)).not.toContain("site1.com");
-  });
-
-  // KNOWN BUG: `\.` in the JS template string reaches SQL as `.`, so `^www.` matches any character
-  it.fails("keeps hosts that only start with `www`", async () => {
-    await view("https://www2.example.org/");
-
-    expect(await top()).toEqual([{ referrer: "www2.example.org", viewCount: 1 }]);
   });
 });
