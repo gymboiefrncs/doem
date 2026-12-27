@@ -34,10 +34,10 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getVisitors(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      request: FastifyRequest<{ Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<VisitorResponse> {
-      const { websiteId } = request.params;
+      const websiteId = request.websiteId!;
       const { from, to } = request.query;
 
       const visitors = await service.getVisitorsByDate(websiteId, from, to);
@@ -46,10 +46,10 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getSessions(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      request: FastifyRequest<{ Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<VisitorResponse> {
-      const { websiteId } = request.params;
+      const websiteId = request.websiteId!;
       const { from, to } = request.query;
 
       const sessions = await service.getSessionsByDate(websiteId, from, to);
@@ -58,10 +58,10 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getPageViewsTopURL(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      request: FastifyRequest<{ Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<PageViewCountTopURLResponse> {
-      const { websiteId } = request.params;
+      const websiteId = request.websiteId!;
       const { from, to } = request.query;
 
       const pageViews = await service.getPageViewsTopURLByDate(websiteId, from, to);
@@ -70,10 +70,10 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getPageViewsTopReferrer(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      request: FastifyRequest<{ Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<PageViewCountTopReferrerResponse> {
-      const { websiteId } = request.params;
+      const websiteId = request.websiteId!;
       const { from, to } = request.query;
 
       const pageViews = await service.getPageViewsTopReferrerByDate(websiteId, from, to);
@@ -82,10 +82,10 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getVisitorStatus(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      request: FastifyRequest<{ Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<PageViewCountTopReferrerResponse> {
-      const { websiteId } = request.params;
+      const websiteId = request.websiteId!;
       const { from, to } = request.query;
 
       const visitors = await service.getVisitorStatus(websiteId, from, to);
@@ -94,10 +94,10 @@ export const dashboardController = (service: DashboardService) => {
     },
 
     async getBusiestDays(
-      request: FastifyRequest<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>,
+      request: FastifyRequest<{ Querystring: QueryDateSchema }>,
       reply: FastifyReply
     ): Promise<BusiestDaysResponse> {
-      const { websiteId } = request.params;
+      const websiteId = request.websiteId!;
       const { from, to } = request.query;
 
       const busiestDay = await service.getBusiestDays(websiteId, from, to);

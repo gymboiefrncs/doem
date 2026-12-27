@@ -72,7 +72,7 @@ export const dashboardRepository = (db: PostgresDb) => {
           AND occurred_at >= $2
           AND occurred_at < $3
         GROUP BY 1
-        ORDER BY views DESC
+        ORDER BY page_views DESC
         LIMIT 10
         `,
         [websiteId, startDate, endDate]
@@ -120,15 +120,17 @@ export const dashboardRepository = (db: PostgresDb) => {
           WITH active_visitors AS (
             SELECT DISTINCT v.visitor_id, v.first_seen_at
             FROM events e
+            JOIN sessions s
+              ON s.website_id = e.website_id AND s.session_id = e.session_id
             JOIN visitors v
-              ON e.visitor_id = v.visitor_id AND e.website_d = v.website_id
+              ON v.visitor_id = s.visitor_id AND v.website_id = s.website_id
             WHERE e.occurred_at >= $2
               AND e.occurred_at < $3
               AND v.website_id = $1
           )
           SELECT
-            COUNT(CASE WHEN first_seen_at < $2 THEN 1 END) as returning_visitor,
-            COUNT(CASE WHEN first_seen_at >= $2 THEN 1 END) as new_visitor
+            COUNT(CASE WHEN first_seen_at < $2 THEN 1 END)::int as returning_visitor,
+            COUNT(CASE WHEN first_seen_at >= $2 THEN 1 END)::int as new_visitor
           FROM active_visitors
         `,
         [websiteId, startDate, endDate]

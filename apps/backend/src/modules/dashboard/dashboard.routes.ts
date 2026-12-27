@@ -33,55 +33,50 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     protectedRoutes.addHook("preHandler", authenticateDashboard(service));
 
     // Add protected routes here
-    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
-      "/websites/:websiteId/visitors",
+    protectedRoutes.get<{ Querystring: QueryDateSchema }>(
+      "/websites/visitors",
       {
         schema: {
-          params: websiteIdParamsSchema,
           querystring: queryDateSchema
         }
       },
       controller.getVisitors
     );
 
-    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
-      "/websites/:websiteId/sessions",
+    protectedRoutes.get<{ Querystring: QueryDateSchema }>(
+      "/websites/sessions",
       {
         schema: {
-          params: websiteIdParamsSchema,
           querystring: queryDateSchema
         }
       },
       controller.getSessions
     );
 
-    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
-      "/websites/:websiteId/pageViews",
+    protectedRoutes.get<{ Querystring: QueryDateSchema }>(
+      "/websites/pageViews",
       {
         schema: {
-          params: websiteIdParamsSchema,
           querystring: queryDateSchema
         }
       },
       controller.getPageViewsTopURL
     );
 
-    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
-      "/websites/:websiteId/visitorStatus",
+    protectedRoutes.get<{ Querystring: QueryDateSchema }>(
+      "/websites/visitorStatus",
       {
         schema: {
-          params: websiteIdParamsSchema,
           querystring: queryDateSchema
         }
       },
       controller.getVisitorStatus
     );
 
-    fastify.get<{ Params: { websiteId: string }; Querystring: QueryDateSchema }>(
-      "/websites/:websiteId/busiestDays",
+    protectedRoutes.get<{ Querystring: QueryDateSchema }>(
+      "/websites/busiestDays",
       {
         schema: {
-          params: websiteIdParamsSchema,
           querystring: queryDateSchema
         }
       },
