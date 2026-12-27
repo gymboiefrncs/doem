@@ -18,7 +18,7 @@ How to install and call the tracker is covered in [`sdk-usage.md`](./sdk-usage.m
 | Website registration (`POST /api/v1/websites`)                                                                                                                               | Implemented                                                                             |
 | Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                                                                                             | Implemented                                                                             |
 | Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, expiry and a storage cap, automatic page views, global `doem` with loader snippet | Implemented                                                                             |
-| Dashboard read endpoints ([details](#dashboard-reads))                                                                                                                       | Partial, with [known bugs](#dashboard-read-bugs)                                        |
+| Dashboard read endpoints ([details](#dashboard-reads))                                                                                                                       | Partial (no referrer route)                                                             |
 | Dashboard UI                                                                                                                                                                 | **Not implemented**                                                                     |
 | Dashboard sign-in and sign-out with the dashboard token                                                                                                                      | Implemented                                                                             |
 | Credential recovery                                                                                                                                                          | **Not implemented** (the recovery key is generated and stored, but nothing verifies it) |
@@ -227,7 +227,7 @@ All three are final today. `retryable: true` is for rejections that can clear up
 
 `POST /api/v1/dashboard/access` takes `{ "dashboardToken": "..." }` and, if it is valid, sets an HTTP-only `dashboard_token` cookie for 7 days. `DELETE` on the same path clears it.
 
-The read endpoints are `GET /api/v1/dashboard/websites/:websiteId/<name>?from=...&to=...`. They are meant to require that cookie, but **currently do not** (see [known bugs](#dashboard-read-bugs)).
+The read endpoints are `GET /api/v1/dashboard/websites/<name>?from=...&to=...`. They require that cookie and return `401` without a valid one. The website is worked out from the token, so the URL carries no Website ID.
 
 `from` and `to` are required ISO 8601 datetimes with `Z` or an offset. `from` is inclusive and `to` is exclusive. A missing or malformed value returns `400`. Encode `+` in an offset as `%2B`.
 
@@ -235,8 +235,8 @@ The read endpoints are `GET /api/v1/dashboard/websites/:websiteId/<name>?from=..
 | --------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | `visitors`      | `[{ date, visitors }]`, by date                        | Distinct visitors with a session started that day.                                                  |
 | `sessions`      | `[{ date, sessions }]`, by date                        | Sessions started that day.                                                                          |
-| `pageViews`     | `[{ page, viewCount }]`, top 10                        | `page_view` events by URL, without query string or hash. **Currently returns `500`.**               |
-| `visitorStatus` | `[{ newVisitorCount, returningVisitorCount }]`         | New means first seen at or after `from`. **Currently returns `500`.**                               |
+| `pageViews`     | `[{ page, viewCount }]`, top 10                        | `page_view` events by URL, without query string or hash.                                            |
+| `visitorStatus` | `[{ newVisitorCount, returningVisitorCount }]`         | New means first seen at or after `from`.                                                            |
 | `busiestDays`   | `[{ weekday, hour, sessions }]`, by weekday, then hour | Distinct sessions with any event. `weekday` is ISO (1 = Monday). Only slots with data are returned. |
 
 - Dates, weekdays and hours are in the website's timezone. Days without data are left out.
@@ -244,18 +244,9 @@ The read endpoints are `GET /api/v1/dashboard/websites/:websiteId/<name>?from=..
 
 A top referrers query also exists (`findPageCountTopReferrer`), but **no route exposes it**. It returns up to 10 `{ referrer, viewCount }` rows for `page_view` events: the referrer's host without `www.`, or `null` for direct visits, leaving out the website's own domain.
 
-#### Dashboard read bugs
+#### Known bug
 
-Each one has a test marked `it.fails` in `apps/backend/test/dashboard/`.
-
-| Bug                                                                           | Effect                                                                                         | Likely fix                                                                  |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Read routes are registered on `fastify`, not `protectedRoutes`                | **No authentication.** Anyone who knows a Website ID, which is public, can read its analytics. | Register them on `protectedRoutes`.                                         |
-| `:websiteId` is not compared with the signed-in website                       | Once authentication runs, an owner could still read other websites.                            | Compare it with `request.websiteId`.                                        |
-| `pageViews` orders by `views`, which does not exist                           | Always `500`.                                                                                  | Order by `page_views`.                                                      |
-| `visitorStatus` joins on `e.website_d` and `e.visitor_id`, which do not exist | Always `500`.                                                                                  | Join `events` to `sessions`, then `visitors`, and cast the counts to `int`. |
-| `websiteId` is validated only as a string                                     | A value that is not a UUID returns `500`.                                                      | Validate it as a UUID.                                                      |
-| `\.` in the referrer query's template string reaches SQL as `.`               | A host such as `www2.example.org` is cut to `.example.org`.                                    | Write `\\.` in the source.                                                  |
+The referrer query writes `\.` inside a JavaScript template string, so SQL receives `.` and `^www.` matches any character. A host such as `www2.example.org` is cut to `.example.org`. It has a test marked `it.fails` in `apps/backend/test/dashboard/`.
 
 ## SDK delivery pipeline
 
@@ -431,7 +422,7 @@ erDiagram
 - The **dashboard token** and **recovery key** are independent secrets, stored only as hashes.
 - Visitor and session IDs are pseudonymous, not verified identities.
 - Ingestion checks that the website exists and that sessions belong to the claimed visitor.
-- **The dashboard read endpoints are not protected yet.** Do not deploy them until the [known bugs](#dashboard-read-bugs) are fixed.
+- Dashboard reads are scoped to the website that owns the token in the cookie.
 
 ## Known gaps
 

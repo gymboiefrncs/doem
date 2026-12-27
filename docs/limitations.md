@@ -28,7 +28,6 @@ There are no user accounts. Website owner access is a **dashboard token** and a 
 - There is no email-based recovery.
 - There is no multi-user access or account management.
 - Credentials are only stored as hashes and cannot be shown again.
-- The dashboard read endpoints do not check these credentials yet, so analytics are **not private**. See [known bugs](./architecture.md#dashboard-read-bugs).
 
 ## Browser and SDK limitations
 

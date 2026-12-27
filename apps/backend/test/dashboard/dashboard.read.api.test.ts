@@ -2,11 +2,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../setup/app.js";
 import { seedEvent, seedSession, seedVisitor } from "../setup/seed.js";
 
-/*
- * `it.fails` marks a KNOWN BUG: the test states the correct behaviour, which the code does not
- * meet yet. Once a bug is fixed its test starts to "fail"; change `it.fails` to `it` then.
- */
-
 const ENDPOINTS = ["visitors", "sessions", "pageViews", "visitorStatus", "busiestDays"] as const;
 type Endpoint = (typeof ENDPOINTS)[number];
 
@@ -18,15 +13,11 @@ let token: string;
 
 const read = (
   endpoint: Endpoint,
-  {
-    site = websiteId,
-    cookie = token as string | null,
-    query = RANGE as Record<string, string>
-  } = {}
+  { cookie = token as string | null, query = RANGE as Record<string, string> } = {}
 ) =>
   app.inject({
     method: "GET",
-    url: `/api/v1/dashboard/websites/${site}/${endpoint}`,
+    url: `/api/v1/dashboard/websites/${endpoint}`,
     query,
     headers: cookie === null ? {} : { cookie: `dashboard_token=${cookie}` }
   });
@@ -46,27 +37,32 @@ afterAll(() => app.close());
 
 describe("dashboard reads: access control", () => {
   describe.each(ENDPOINTS)("%s", (endpoint) => {
-    // KNOWN BUG: routes are registered on `fastify`, so the auth hook never runs
-    it.fails("returns 401 without a dashboard cookie", async () => {
+    it("returns 401 without a dashboard cookie", async () => {
       const response = await read(endpoint, { cookie: null });
 
       expect(response.statusCode).toBe(401);
     });
 
-    // KNOWN BUG: same cause as above
-    it.fails("returns 401 for an unknown dashboard token", async () => {
+    it("returns 401 for an unknown dashboard token", async () => {
       const response = await read(endpoint, { cookie: "unknown_token" });
 
       expect(response.statusCode).toBe(401);
     });
 
-    // KNOWN BUG: the URL's websiteId is never compared with the authenticated website
-    it.fails("does not let an owner read another website", async () => {
+    it("returns only the data of the website that owns the token", async () => {
       const other = await createWebsite(app);
+      const sessionId = await seedSession(app, websiteId);
+      await seedEvent(app, websiteId, sessionId);
 
-      const response = await read(endpoint, { site: other.id });
+      const own = await read(endpoint);
+      const others = await read(endpoint, { cookie: other.dashboardAccessToken });
 
-      expect([401, 403, 404]).toContain(response.statusCode);
+      expect(own.statusCode).toBe(200);
+      expect(others.statusCode).toBe(200);
+      expect(others.json()).toEqual(
+        endpoint === "visitorStatus" ? [{ newVisitorCount: 0, returningVisitorCount: 0 }] : []
+      );
+      expect(others.json()).not.toEqual(own.json());
     });
   });
 });
@@ -81,13 +77,6 @@ describe("dashboard reads: query validation", () => {
       ["from has no offset", { ...RANGE, from: "2026-03-01T00:00:00" }]
     ])("returns 400 when %s", async (_, query) => {
       const response = await read(endpoint, { query });
-
-      expect(response.statusCode).toBe(400);
-    });
-
-    // KNOWN BUG: websiteId is only validated as a string, so PostgreSQL rejects it with a 500
-    it.fails("returns 400 for a websiteId that is not a UUID", async () => {
-      const response = await read(endpoint, { site: "not-a-uuid" });
 
       expect(response.statusCode).toBe(400);
     });
@@ -159,7 +148,7 @@ describe.each(["visitors", "sessions"] as const)("GET %s: range and timezone", (
     // 20:00 UTC on March 2 is 04:00 on March 3 in Manila
     await seedSession(app, manila.id, "2026-03-02T20:00:00Z");
 
-    const response = await read(endpoint, { site: manila.id, cookie: manila.dashboardAccessToken });
+    const response = await read(endpoint, { cookie: manila.dashboardAccessToken });
 
     expect(response.json()).toEqual([{ date: "2026-03-03", [endpoint]: 1 }]);
   });
@@ -181,15 +170,14 @@ describe("GET pageViews", () => {
     for (let i = 0; i < times; i++) await seedEvent(app, websiteId, sessionId, { url, ...extra });
   };
 
-  // KNOWN BUG (all of these): the query orders by `views`, a column that does not exist
-  it.fails("returns an empty list when there is no data", async () => {
+  it("returns an empty list when there is no data", async () => {
     const response = await read("pageViews");
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([]);
   });
 
-  it.fails("merges query strings and hashes and orders by view count", async () => {
+  it("merges query strings and hashes and orders by view count", async () => {
     await view("https://example.com/pricing?ref=a");
     await view("https://example.com/pricing#plans");
     await view("https://example.com/about");
@@ -202,7 +190,7 @@ describe("GET pageViews", () => {
     ]);
   });
 
-  it.fails("counts only page_view events inside the range", async () => {
+  it("counts only page_view events inside the range", async () => {
     await view("https://example.com/in");
     await view("https://example.com/custom", 1, { eventName: "signup" });
     await view("https://example.com/late", 1, { occurredAt: RANGE.to });
@@ -212,7 +200,7 @@ describe("GET pageViews", () => {
     expect(response.json()).toEqual([{ page: "https://example.com/in", viewCount: 1 }]);
   });
 
-  it.fails("returns at most 10 pages", async () => {
+  it("returns at most 10 pages", async () => {
     for (let i = 1; i <= 11; i++) await view(`https://example.com/${i}`, i);
 
     const response = await read("pageViews");
@@ -223,16 +211,14 @@ describe("GET pageViews", () => {
 });
 
 describe("GET visitorStatus", () => {
-  // KNOWN BUG (all of these): the query joins on `e.website_d` and `e.visitor_id`, neither of
-  // which exists on `events`. Visitors have to be reached through `sessions`.
-  it.fails("returns zero counts when there is no data", async () => {
+  it("returns zero counts when there is no data", async () => {
     const response = await read("visitorStatus");
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([{ newVisitorCount: 0, returningVisitorCount: 0 }]);
   });
 
-  it.fails("splits active visitors into new and returning", async () => {
+  it("splits active visitors into new and returning", async () => {
     const old = await seedVisitor(app, websiteId, "2026-01-01T00:00:00Z");
     const fresh = await seedVisitor(app, websiteId, RANGE.from);
     for (const visitor of [old, fresh]) {
@@ -280,10 +266,7 @@ describe("GET busiestDays", () => {
     const sessionId = await seedSession(app, manila.id);
     await seedEvent(app, manila.id, sessionId, { occurredAt: "2026-03-02T20:00:00Z" });
 
-    const response = await read("busiestDays", {
-      site: manila.id,
-      cookie: manila.dashboardAccessToken
-    });
+    const response = await read("busiestDays", { cookie: manila.dashboardAccessToken });
 
     expect(response.json()).toEqual([{ weekday: 2, hour: 4, sessions: 1 }]);
   });
