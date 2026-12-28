@@ -92,5 +92,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
       },
       controller.getBusiestDays
     );
+
+    protectedRoutes.get("/websites/paths", controller.getPropertyPaths);
   });
 };

@@ -3,6 +3,7 @@ import {
   BusiestDaysRow,
   PageViewCountTopReferrerRow,
   PageViewCountTopURLRow,
+  PropertyPathsRow,
   SessionsCountRow,
   VisitorsCountRow,
   VisitorStatusRow
@@ -161,6 +162,24 @@ export const dashboardRepository = (db: PostgresDb) => {
       );
 
       return rows;
+    },
+
+    async findPropertyPaths(websiteId: string) {
+      const { rows } = await db.query<PropertyPathsRow>(
+        `
+          SELECT event_name, path, data_type
+          FROM property_paths
+          WHERE website_id = $1
+        `,
+        [websiteId]
+      );
+
+      return rows.map((row) => ({
+        eventName: {
+          path: row.path,
+          dataType: row.data_type
+        }
+      }));
     }
   };
 };

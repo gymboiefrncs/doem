@@ -5,6 +5,7 @@ import {
   DashboardTokenSchema,
   PageViewCountTopReferrerResponse,
   PageViewCountTopURLResponse,
+  PropertyPathResponse,
   QueryDateSchema,
   VisitorResponse
 } from "@doem/shared";
@@ -103,6 +104,17 @@ export const dashboardController = (service: DashboardService) => {
       const busiestDay = await service.getBusiestDays(websiteId, from, to);
 
       return reply.status(200).send(busiestDay);
+    },
+
+    async getPropertyPaths(
+      request: FastifyRequest,
+      reply: FastifyReply
+    ): Promise<PropertyPathResponse> {
+      const websiteId = request.websiteId!;
+
+      const paths = await service.getPropertyPaths(websiteId);
+
+      return reply.status(200).send(paths);
     }
   };
 };

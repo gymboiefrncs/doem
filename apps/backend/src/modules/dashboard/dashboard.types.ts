@@ -28,3 +28,8 @@ export interface BusiestDaysRow {
   hour: number;
   sessions: number;
 }
+
+export interface PropertyPathsRow {
+  path: string;
+  data_type: string;
+}

@@ -37,6 +37,10 @@ export const dashboardService = (repo: DashboardRepository, tokenSecret: string)
 
     async getBusiestDays(websiteId: string, startDate: string, endDate: string) {
       return repo.findBusiestDays(websiteId, startDate, endDate);
+    },
+
+    async getPropertyPaths(websiteId: string) {
+      return repo.findPropertyPaths(websiteId);
     }
   };
 };

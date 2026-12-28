@@ -54,10 +54,20 @@ export const visitorStatusSchema = z.object({
   newVisitorCount: z.number()
 });
 
+export const propertyPathResponseSchema = z.array(
+  z.object({
+    eventName: z.object({
+      path: z.string(),
+      dataType: z.string()
+    })
+  })
+);
+
 export type VisitorStatus = z.infer<typeof visitorStatusSchema>;
 export type PageViewCountTopReferrerResponse = z.infer<
   typeof pageViewCountTopReferrerResponseSchema
 >;
+export type PropertyPathResponse = z.infer<typeof propertyPathResponseSchema>;
 export type BusiestDaysResponse = z.infer<typeof busiestDaysResponse>;
 export type PageViewCountTopURLResponse = z.infer<typeof pageViewCountTopURLResponseSchema>;
 export type VisitorResponse = z.infer<typeof visitorsResponseSchema>;
