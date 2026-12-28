@@ -23,17 +23,20 @@ export const dimensionSchema = z.object({
 export const querySpecificationSchema = queryDateSchema.extend({
   eventName: z.string().trim().min(1).max(255),
   metric: metricIdSchema,
-  dimensions: z.array(dimensionSchema).max(2).default([])
+  dimensions: z.array(dimensionSchema).max(5).default([])
 });
 
 export type MetricId = z.infer<typeof metricIdSchema>;
 export type Dimension = z.infer<typeof dimensionSchema>;
 export type QuerySpecification = z.infer<typeof querySpecificationSchema>;
 
-export interface QueryResponse {
-  data: {
-    /** One value per requested dimension, in order. `null` if the event does not have it. */
-    dimensions: (string | number | boolean | null)[];
-    value: number;
-  }[];
-}
+export const queryResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      dimensions: z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])),
+      value: z.number()
+    })
+  )
+});
+
+export type QueryResponse = z.infer<typeof queryResponseSchema>;

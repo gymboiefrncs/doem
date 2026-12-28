@@ -225,7 +225,7 @@ topReferrers
 
 ### Custom queries
 
-`POST /api/v1/dashboard/websites/query` counts one event, optionally broken down by up to 2 properties. It needs the dashboard cookie.
+`POST /api/v1/dashboard/websites/query` counts one event, optionally broken down by up to 5 properties. It needs the dashboard cookie.
 
 ```json
 {
