@@ -9,9 +9,9 @@ import {
   filterByValidation,
   filterByWebsite,
   type Rejections
-} from "../../src/modules/event/event.helper.js";
-import { eventKey } from "../../src/modules/event/event.repository.js";
-import { buildTrackEventInput, omit } from "../setup/factories.js";
+} from "../../../src/modules/event/event.helper.js";
+import { eventKey } from "../../../src/modules/event/event.repository.js";
+import { buildTrackEventInput, omit } from "../../setup/factories.js";
 
 const indexed = (events: ReturnType<typeof buildTrackEventInput>[]) =>
   events.map((event, index) => ({ event, index }));

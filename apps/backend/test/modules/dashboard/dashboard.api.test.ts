@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, createWebsite, resetDB, TestApp } from "../setup/app";
+import { buildTestApp, createWebsite, resetDB, TestApp } from "../../setup/app.js";
 import { randomBytes } from "node:crypto";
 
 const ACCESS_ENDPOINT = "/api/v1/dashboard/access";

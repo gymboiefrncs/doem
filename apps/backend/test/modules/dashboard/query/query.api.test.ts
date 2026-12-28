@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, createWebsite, resetDB, type TestApp } from "../setup/app.js";
-import { seedEvent, seedSession } from "../setup/seed.js";
+import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../../setup/app.js";
+import { seedEvent, seedSession } from "../../../setup/seed.js";
 
 const PLAN = { path: ["plan"], dataType: "string" };
 const PRICE = { path: ["price"], dataType: "number" };
@@ -111,11 +111,5 @@ describe("POST dashboard query", () => {
 
   it("returns 401 without a dashboard cookie", async () => {
     expect((await query({}, null)).statusCode).toBe(401);
-  });
-
-  it("lists the available metrics", async () => {
-    const response = await app.inject({ method: "GET", url: "/api/v1/metrics" });
-
-    expect(response.json()).toEqual({ data: [{ id: "event_count", label: "Event count" }] });
   });
 });

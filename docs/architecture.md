@@ -67,7 +67,7 @@ Each feature is a module with the same layering: routes → controller → servi
 | Secret generation and HMAC hashing                                                               | `src/utils/crypto.ts`           |
 | Domain errors rendered as RFC 7807-style JSON                                                    | `src/errors/domain.errors.ts`   |
 | Migrations (`node-pg-migrate`)                                                                   | `migrations/`                   |
-| Tests: unit, integration against a real database, API                                            | `test/`                         |
+| Tests: unit, integration against a real database, API                                            | `test/` (mirrors `src/`)        |
 
 ### SDK (`packages/sdk/src`)
 

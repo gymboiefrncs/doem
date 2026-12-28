@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildTestApp, type TestApp } from "../setup/app.js";
+import { buildTestApp, type TestApp } from "./setup/app.js";
 
 describe("app-wide HTTP behaviour", () => {
   let app: TestApp;
