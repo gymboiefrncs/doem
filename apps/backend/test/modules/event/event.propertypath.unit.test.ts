@@ -4,8 +4,8 @@ import {
   collectPropertyPaths,
   filterNewPropertyPaths,
   type DiscoveredPath
-} from "../../src/modules/event/event.helper.js";
-import { buildTrackEventInput } from "../setup/factories.js";
+} from "../../../src/modules/event/event.helper.js";
+import { buildTrackEventInput } from "../../setup/factories.js";
 
 const indexed = (...events: TrackEventInput[]) => events.map((event, index) => ({ event, index }));
 

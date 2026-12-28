@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, createWebsite, resetDB, type TestApp } from "../setup/app.js";
-import { seedEvent, seedSession, seedVisitor } from "../setup/seed.js";
+import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { seedEvent, seedSession, seedVisitor } from "../../setup/seed.js";
 
 const ENDPOINTS = ["visitors", "sessions", "pageViews", "visitorStatus", "busiestDays"] as const;
 type Endpoint = (typeof ENDPOINTS)[number];

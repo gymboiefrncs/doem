@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { websiteService } from "../../src/modules/website/website.service.js";
-import { hashSecret } from "../../src/utils/crypto.js";
-import { DuplicateResourceError } from "../../src/errors/domain.errors.js";
-import { buildWebsiteInput } from "../setup/factories.js";
+import { websiteService } from "../../../src/modules/website/website.service.js";
+import { hashSecret } from "../../../src/utils/crypto.js";
+import { DuplicateResourceError } from "../../../src/errors/domain.errors.js";
+import { buildWebsiteInput } from "../../setup/factories.js";
 
 const TOKEN_SECRET = "test-token-secret";
 

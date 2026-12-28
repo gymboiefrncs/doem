@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, countRows, resetDB, type TestApp } from "../setup/app.js";
-import { buildWebsiteInput } from "../setup/factories.js";
+import { buildTestApp, countRows, resetDB, type TestApp } from "../../setup/app.js";
+import { buildWebsiteInput } from "../../setup/factories.js";
 
 const ENDPOINT = "/api/v1/websites";
 

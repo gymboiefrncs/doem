@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, countRows, createWebsite, resetDB, type TestApp } from "../setup/app.js";
-import { buildTrackEventInput, omit } from "../setup/factories.js";
+import { buildTestApp, countRows, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { buildTrackEventInput, omit } from "../../setup/factories.js";
 
 const ENDPOINT = "/api/v1/events";
 
