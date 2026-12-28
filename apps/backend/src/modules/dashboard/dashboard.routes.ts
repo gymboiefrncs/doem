@@ -8,6 +8,8 @@ import {
   dashboardTokenSchema,
   QueryDateSchema,
   queryDateSchema,
+  QuerySpecification,
+  querySpecificationSchema,
   websiteIdParamsSchema
 } from "@doem/shared";
 import { limitDashboardAccess } from "../../utils/rateLimiter.js";
@@ -94,5 +96,15 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     );
 
     protectedRoutes.get("/websites/paths", controller.getPropertyPaths);
+
+    protectedRoutes.post<{ Body: QuerySpecification }>(
+      "/websites/query",
+      {
+        schema: {
+          body: querySpecificationSchema
+        }
+      },
+      controller.runQuery
+    );
   });
 };

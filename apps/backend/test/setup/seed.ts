@@ -42,12 +42,13 @@ export const seedEvent = async (
     eventName = "page_view",
     url = "https://example.com/",
     referrer = null as string | null,
-    occurredAt = "2026-03-02T10:00:00Z"
+    occurredAt = "2026-03-02T10:00:00Z",
+    properties = {} as object
   } = {}
 ) => {
   await app.pg.query(
-    `INSERT INTO events (website_id, session_id, event_id, event_name, url, referrer, occurred_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [websiteId, sessionId, randomUUID(), eventName, url, referrer, occurredAt]
+    `INSERT INTO events (website_id, session_id, event_id, event_name, url, referrer, occurred_at, properties)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [websiteId, sessionId, randomUUID(), eventName, url, referrer, occurredAt, properties]
   );
 };

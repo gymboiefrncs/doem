@@ -7,6 +7,8 @@ import {
   PageViewCountTopURLResponse,
   PropertyPathResponse,
   QueryDateSchema,
+  QueryResponse,
+  QuerySpecification,
   VisitorResponse
 } from "@doem/shared";
 
@@ -104,6 +106,17 @@ export const dashboardController = (service: DashboardService) => {
       const busiestDay = await service.getBusiestDays(websiteId, from, to);
 
       return reply.status(200).send(busiestDay);
+    },
+
+    async runQuery(
+      request: FastifyRequest<{ Body: QuerySpecification }>,
+      reply: FastifyReply
+    ): Promise<QueryResponse> {
+      const websiteId = request.websiteId!;
+
+      const result = await service.runQuery(websiteId, request.body);
+
+      return reply.status(200).send(result);
     },
 
     async getPropertyPaths(

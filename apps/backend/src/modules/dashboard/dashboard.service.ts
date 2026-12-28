@@ -1,3 +1,6 @@
+import type { QueryResponse, QuerySpecification } from "@doem/shared";
+import { buildQuery } from "./query/query.builder.js";
+import { assertDimensionsExist } from "./query/query.validation.js";
 import { UnauthorizedError } from "../../errors/domain.errors.js";
 import { hashSecret } from "../../utils/crypto.js";
 import { dashboardRepository } from "./dashboard.repository.js";
@@ -37,6 +40,25 @@ export const dashboardService = (repo: DashboardRepository, tokenSecret: string)
 
     async getBusiestDays(websiteId: string, startDate: string, endDate: string) {
       return repo.findBusiestDays(websiteId, startDate, endDate);
+    },
+
+    async runQuery(websiteId: string, spec: QuerySpecification): Promise<QueryResponse> {
+      if (spec.dimensions.length > 0) {
+        const catalog = await repo.findEventPropertyPaths(websiteId, spec.eventName);
+        assertDimensionsExist(spec.dimensions, catalog);
+      }
+
+      const { sql, params } = buildQuery(spec, websiteId);
+      const rows = await repo.runQuery(sql, params);
+
+      return {
+        data: rows.map((row) => ({
+          dimensions: spec.dimensions.map(
+            (_, index) => row[`d${index}`] as string | number | boolean | null
+          ),
+          value: row.value as number
+        }))
+      };
     },
 
     async getPropertyPaths(websiteId: string) {

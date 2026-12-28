@@ -8,6 +8,7 @@ import {
   VisitorsCountRow,
   VisitorStatusRow
 } from "./dashboard.types.js";
+import type { CatalogEntry } from "./query/query.validation.js";
 
 export const dashboardRepository = (db: PostgresDb) => {
   return {
@@ -160,6 +161,25 @@ export const dashboardRepository = (db: PostgresDb) => {
         `,
         [websiteId, startDate, endDate]
       );
+
+      return rows;
+    },
+
+    async findEventPropertyPaths(websiteId: string, eventName: string) {
+      const { rows } = await db.query<CatalogEntry>(
+        `
+          SELECT path, data_type
+          FROM property_paths
+          WHERE website_id = $1 AND event_name = $2
+        `,
+        [websiteId, eventName]
+      );
+
+      return rows;
+    },
+
+    async runQuery(sql: string, params: unknown[]) {
+      const { rows } = await db.query<Record<string, unknown>>(sql, params);
 
       return rows;
     },

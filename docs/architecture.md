@@ -223,6 +223,28 @@ topReferrers
 - Dates, weekdays and hours are in the website's timezone. Days without data are left out.
 - `visitors` and `sessions` filter on `sessions.started_at`, which is when the backend first stored the session. `pageViews` and `busiestDays` filter on `events.occurred_at`, the client's time. An event delivered late can therefore fall on different days in different reports.
 
+### Custom queries
+
+`POST /api/v1/dashboard/websites/query` counts one event, optionally broken down by up to 2 properties. It needs the dashboard cookie.
+
+```json
+{
+  "eventName": "signup",
+  "metric": "event_count",
+  "dimensions": [{ "path": ["plan"], "dataType": "string" }],
+  "from": "2026-03-01T00:00:00Z",
+  "to": "2026-03-08T00:00:00Z"
+}
+```
+
+The response is `{ "data": [{ "dimensions": ["pro"], "value": 2 }] }`, largest first and at most 1000 rows.
+
+- `path` and `dataType` come from the property catalog (`GET .../websites/paths`). A property that is not cataloged for that event returns `400`.
+- Supported types are `string`, `number` and `boolean`. An event without the property, or with a value of another type, is counted under `null`.
+- `GET /api/v1/metrics` lists the metrics.
+
+To add a metric, add its id to `METRIC_IDS` in `packages/shared/src/schemas/query.ts` and define it in `modules/metrics/metrics.config.ts`. To add a clause, add a builder to `CLAUSES` in `modules/dashboard/query/query.builder.ts` (and a field to `QueryParts` if the clause is new to it).
+
 ## SDK delivery pipeline
 
 ### Storage

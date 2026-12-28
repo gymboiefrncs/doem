@@ -8,6 +8,7 @@ import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod
 import { BaseError } from "./errors/domain.errors.js";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
+import { metricsRoutes } from "./modules/metrics/metrics.routes.js";
 import { dashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
 
 export const buildApp = async () => {
@@ -101,6 +102,7 @@ export const buildApp = async () => {
   await fastify.register(websiteRoutes, { prefix: "/api/v1" });
   await fastify.register(eventRoutes, { prefix: "/api/v1" });
   await fastify.register(dashboardRoutes, { prefix: "/api/v1/dashboard" });
+  await fastify.register(metricsRoutes, { prefix: "/api/v1" });
 
   return fastify;
 };
