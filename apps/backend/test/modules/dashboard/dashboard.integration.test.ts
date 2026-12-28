@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { dashboardRepository } from "../../src/modules/dashboard/dashboard.repository.js";
-import { buildTestApp, createWebsite, resetDB, type TestApp } from "../setup/app.js";
-import { seedEvent, seedSession } from "../setup/seed.js";
+import { dashboardRepository } from "../../../src/modules/dashboard/dashboard.repository.js";
+import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { seedEvent, seedSession } from "../../setup/seed.js";
 
 // The referrer report has no route yet, so it is tested through the repository.
 describe("top referrers (repository + real database)", () => {

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { hashSecret } from "../../src/utils/crypto.js";
-import { DuplicateResourceError } from "../../src/errors/domain.errors.js";
-import { buildTestApp, countRows, createWebsite, resetDB, type TestApp } from "../setup/app.js";
-import { buildWebsiteInput } from "../setup/factories.js";
+import { hashSecret } from "../../../src/utils/crypto.js";
+import { DuplicateResourceError } from "../../../src/errors/domain.errors.js";
+import { buildTestApp, countRows, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { buildWebsiteInput } from "../../setup/factories.js";
 
 describe("website registration (service + real database)", () => {
   let app: TestApp;

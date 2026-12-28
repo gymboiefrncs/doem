@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eventService } from "../../src/modules/event/event.service.js";
-import { eventRepository } from "../../src/modules/event/event.repository.js";
-import { TransactionManager, withTransaction } from "../../src/utils/with-transaction.js";
-import { buildTestApp, countRows, createWebsite, resetDB, type TestApp } from "../setup/app.js";
-import { buildTrackEventInput, omit } from "../setup/factories.js";
+import { eventService } from "../../../src/modules/event/event.service.js";
+import { eventRepository } from "../../../src/modules/event/event.repository.js";
+import { TransactionManager, withTransaction } from "../../../src/utils/with-transaction.js";
+import { buildTestApp, countRows, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { buildTrackEventInput, omit } from "../../setup/factories.js";
 
 describe("eventService.trackBatch (service + real database)", () => {
   let app: TestApp;
