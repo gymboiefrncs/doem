@@ -11,19 +11,6 @@ How to install and call the tracker is covered in [`sdk-usage.md`](./sdk-usage.m
 - Identifying individual people or tracking them across devices or browsers.
 - Account-based authentication, email recovery, or multi-user management.
 
-### What exists today
-
-| Area                                                                                                                                                                         | Status on this branch                                                                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Website registration (`POST /api/v1/websites`)                                                                                                                               | Implemented                                                                             |
-| Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                                                                                             | Implemented                                                                             |
-| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, expiry and a storage cap, automatic page views, global `doem` with loader snippet | Implemented                                                                             |
-| Dashboard read endpoints ([details](#dashboard-reads))                                                                                                                       | Partial (no referrer route)                                                             |
-| Dashboard UI                                                                                                                                                                 | **Not implemented**                                                                     |
-| Dashboard sign-in and sign-out with the dashboard token                                                                                                                      | Implemented                                                                             |
-| Credential recovery                                                                                                                                                          | **Not implemented** (the recovery key is generated and stored, but nothing verifies it) |
-| Rate limiting (registration, ingestion, sign-in; in memory, per instance)                                                                                                    | Implemented                                                                             |
-
 ### System diagram
 
 ```mermaid
@@ -211,18 +198,6 @@ Notes:
 - An invalid envelope returns `400` for the whole batch. The SDK treats that as permanent and drops the batch.
 - All inserts use `UNNEST` arrays, so a batch costs a fixed number of queries.
 
-### Rejection codes
-
-A rejected event carries a code from the registry in `packages/shared/src/rejection.ts`. The registry says whether each rejection is **retryable**, and the backend sends that flag with the result. The SDK never needs to know the codes. It only reads the flag, and treats a missing flag as retryable.
-
-| Code                       | Retryable | Meaning                                           |
-| -------------------------- | --------- | ------------------------------------------------- |
-| `WEBSITE_NOT_FOUND`        | No        | Website not found.                                |
-| `SESSION_VISITOR_MISMATCH` | No        | Session does not belong to the specified visitor. |
-| `INVALID_EVENT`            | No        | Event failed validation.                          |
-
-All three are final today. `retryable: true` is for rejections that can clear up later, such as a rate-limit window. To add a rule, add one entry to the registry and one check in the backend.
-
 ### Dashboard reads
 
 `POST /api/v1/dashboard/access` takes `{ "dashboardToken": "..." }` and, if it is valid, sets an HTTP-only `dashboard_token` cookie for 7 days. `DELETE` on the same path clears it.
@@ -231,22 +206,22 @@ The read endpoints are `GET /api/v1/dashboard/websites/<name>?from=...&to=...`. 
 
 `from` and `to` are required ISO 8601 datetimes with `Z` or an offset. `from` is inclusive and `to` is exclusive. A missing or malformed value returns `400`. Encode `+` in an offset as `%2B`.
 
-| `<name>`        | Response                                               | Notes                                                                                               |
-| --------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `visitors`      | `[{ date, visitors }]`, by date                        | Distinct visitors with a session started that day.                                                  |
-| `sessions`      | `[{ date, sessions }]`, by date                        | Sessions started that day.                                                                          |
-| `pageViews`     | `[{ page, viewCount }]`, top 10                        | `page_view` events by URL, without query string or hash.                                            |
-| `visitorStatus` | `[{ newVisitorCount, returningVisitorCount }]`         | New means first seen at or after `from`.                                                            |
-| `busiestDays`   | `[{ weekday, hour, sessions }]`, by weekday, then hour | Distinct sessions with any event. `weekday` is ISO (1 = Monday). Only slots with data are returned. |
+<name> Response Notes
+visitors
+[{ date, visitors }], by date Distinct visitors with a session started that day.
+sessions
+[{ date, sessions }], by date Sessions started that day.
+pageViews
+[{ page, viewCount }], top 10 page_view events by URL, without query string or hash.
+visitorStatus
+[{ newVisitorCount, returningVisitorCount }] New means first seen at or after from.
+busiestDays
+[{ weekday, hour, sessions }], by weekday, then hour Distinct sessions with any event. weekday is ISO (1 = Monday). Only slots with data are returned.
+topReferrers
+[{ referrer, viewCount }], top 10 page_view events by referrer host without www. (or null for direct), excluding own domain.
 
 - Dates, weekdays and hours are in the website's timezone. Days without data are left out.
 - `visitors` and `sessions` filter on `sessions.started_at`, which is when the backend first stored the session. `pageViews` and `busiestDays` filter on `events.occurred_at`, the client's time. An event delivered late can therefore fall on different days in different reports.
-
-A top referrers query also exists (`findPageCountTopReferrer`), but **no route exposes it**. It returns up to 10 `{ referrer, viewCount }` rows for `page_view` events: the referrer's host without `www.`, or `null` for direct visits, leaving out the website's own domain.
-
-#### Known bug
-
-The referrer query writes `\.` inside a JavaScript template string, so SQL receives `.` and `^www.` matches any character. A host such as `www2.example.org` is cut to `.example.org`.
 
 ## SDK delivery pipeline
 
@@ -429,5 +404,3 @@ erDiagram
 Product-level limitations of the anonymous design (visitor identity, cross-device tracking, credential recovery) and the SDK's browser limitations are listed in [limitations.md](./limitations.md).
 
 - **No cross-tab coordination.** Each tab runs its own batcher over the same IndexedDB. Two tabs can send the same events, and starting a tab resets batches in `sending` without checking their age, so it can resend a batch another tab is sending. This is safe because ingestion is idempotent, but wasteful.
-- **No request timeout.** `fetch` has no deadline. A request that never gets an answer keeps its worker busy, and because a flush only ends when all of its workers are done, no further flush runs until the page is reloaded.
-- **Console output is not configurable.** The SDK writes warnings and errors to the browser console, and there is no debug switch to turn them off.

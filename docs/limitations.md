@@ -39,7 +39,7 @@ The SDK depends on two browser stores: `localStorage` (Visitor and Session IDs) 
 - If IndexedDB is unavailable, SDK initialization fails and nothing is tracked. `doem` still exists, but its events go nowhere, and the SDK logs one error.
 - Content blockers can prevent the script from loading at all.
 - Events that are saved but not yet delivered are lost if storage is cleared.
-- Unsent events are deleted after 24 hours. A visitor who stays offline longer than that, or a backend outage that lasts longer, loses them.
+- Unsent events are deleted after **24** hours. A visitor who stays offline longer than that, or a backend outage that lasts longer, loses them.
 - At most 1000 events are kept. When more than 1000 are stored, the oldest are deleted until 900 remain, and the SDK logs a warning. This only happens when sending keeps failing, or when a site tracks a very large number of events.
 
 ### Loading the script
@@ -61,17 +61,11 @@ The SDK depends on two browser stores: `localStorage` (Visitor and Session IDs) 
 
 - Tabs of the same site do not coordinate. Two tabs may send the same events. This is harmless because the backend ignores duplicates, but it wastes requests.
 - Delivery is retried but not guaranteed. A failed request is retried with growing delays (up to about a minute). An event is still deleted if it is older than 24 hours, is among the oldest once more than 1000 events are stored, is rejected as not retryable, is rejected as retryable 3 times, or is in a batch the backend refuses with a permanent `4xx` error.
-- There is no request timeout yet. A request that never gets an answer blocks further sending until the page is reloaded.
 - The SDK drops an event larger than 5 KB, or one that cannot be serialized, when `track` is called. It logs an error and does not store it.
 - When the page is hidden or closed, the SDK tries to send what it has, but the browser may stop the page first. Unsent events are kept and sent on the visitor's next visit, if that happens before they expire.
-
-### Console output
-
-The SDK writes warnings and errors to the browser console, for example when an event is dropped. There is no debug switch to silence it.
 
 ## Analytics accuracy
 
 - Counts depend on the SDK loading and running. Visitors with blocked scripts or cleared storage are undercounted or recounted.
 - Events dropped for the reasons listed under [Event delivery](#event-delivery) are not counted.
-- Days without data are left out of the daily reports rather than shown as zero.
 - Page views in single-page apps depend on how the router changes the URL (see [Automatic page views](#automatic-page-views)).
