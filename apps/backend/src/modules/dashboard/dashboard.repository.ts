@@ -175,7 +175,8 @@ export const dashboardRepository = (db: PostgresDb) => {
       );
 
       return rows.map((row) => ({
-        eventName: {
+        properties: {
+          eventName: row.event_name,
           path: row.path,
           dataType: row.data_type
         }

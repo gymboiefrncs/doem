@@ -30,6 +30,7 @@ export interface BusiestDaysRow {
 }
 
 export interface PropertyPathsRow {
+  event_name: string;
   path: string;
   data_type: string;
 }

@@ -56,7 +56,8 @@ export const visitorStatusSchema = z.object({
 
 export const propertyPathResponseSchema = z.array(
   z.object({
-    eventName: z.object({
+    properties: z.object({
+      eventName: z.string(),
       path: z.string(),
       dataType: z.string()
     })
