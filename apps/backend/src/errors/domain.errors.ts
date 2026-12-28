@@ -37,3 +37,9 @@ export class UnauthorizedError extends BaseError {
     super(detail);
   }
 }
+
+export class InvalidQueryError extends BaseError {
+  readonly status = 400;
+  readonly title = "Bad Request";
+  readonly type = "about:blank";
+}

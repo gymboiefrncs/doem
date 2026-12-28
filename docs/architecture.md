@@ -11,17 +11,6 @@ How to install and call the tracker is covered in [`sdk-usage.md`](./sdk-usage.m
 - Identifying individual people or tracking them across devices or browsers.
 - Account-based authentication, email recovery, or multi-user management.
 
-### What exists today
-
-| Area                                                                                                                                                                         | Status on this branch                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Website registration (`POST /api/v1/websites`)                                                                                                                               | Implemented                                                                               |
-| Event ingestion (`POST /api/v1/events`, batched, per-event acks)                                                                                                             | Implemented                                                                               |
-| Browser SDK: identity, sessions, IndexedDB buffer, batching, delivery with retry, backoff, expiry and a storage cap, automatic page views, global `doem` with loader snippet | Implemented                                                                               |
-| Analytics read endpoints and dashboard                                                                                                                                       | **Not implemented**                                                                       |
-| Dashboard authentication and credential recovery                                                                                                                             | **Not implemented** (credentials are generated and stored, but nothing verifies them yet) |
-| Rate limiting and ingestion abuse protection                                                                                                                                 | **Not implemented**                                                                       |
-
 ### System diagram
 
 ```mermaid
@@ -71,6 +60,8 @@ Each feature is a module with the same layering: routes → controller → servi
 | App assembly: CORS, env, Postgres plugin, global error handler                                   | `src/app.ts`, `src/server.ts`   |
 | Env validation (`DATABASE_URL`, `TOKEN_SECRET`, `PORT`)                                          | `src/config/env.ts`             |
 | Website registration                                                                             | `src/modules/website/`          |
+| Dashboard sign-in and analytics reads                                                            | `src/modules/dashboard/`        |
+| Rate limiting                                                                                    | `src/utils/rateLimiter.ts`      |
 | Event ingestion (service orchestrates, helpers filter and build responses, repository holds SQL) | `src/modules/event/`            |
 | Transaction helper                                                                               | `src/utils/with-transaction.ts` |
 | Secret generation and HMAC hashing                                                               | `src/utils/crypto.ts`           |
@@ -101,7 +92,7 @@ Each feature is a module with the same layering: routes → controller → servi
 
 ### Shared (`packages/shared/src`)
 
-`schemas/event.ts` (event and batch contracts) and `schemas/website.ts` (registration contracts).
+`schemas/event.ts` (event and batch contracts), `schemas/website.ts` (registration contracts) and `schemas/dashboard.ts` (sign-in, read query and read response contracts).
 
 ## Core flows
 
@@ -207,17 +198,52 @@ Notes:
 - An invalid envelope returns `400` for the whole batch. The SDK treats that as permanent and drops the batch.
 - All inserts use `UNNEST` arrays, so a batch costs a fixed number of queries.
 
-### Rejection codes
+### Dashboard reads
 
-A rejected event carries a code from the registry in `packages/shared/src/rejection.ts`. The registry says whether each rejection is **retryable**, and the backend sends that flag with the result. The SDK never needs to know the codes. It only reads the flag, and treats a missing flag as retryable.
+`POST /api/v1/dashboard/access` takes `{ "dashboardToken": "..." }` and, if it is valid, sets an HTTP-only `dashboard_token` cookie for 7 days. `DELETE` on the same path clears it.
 
-| Code                       | Retryable | Meaning                                           |
-| -------------------------- | --------- | ------------------------------------------------- |
-| `WEBSITE_NOT_FOUND`        | No        | Website not found.                                |
-| `SESSION_VISITOR_MISMATCH` | No        | Session does not belong to the specified visitor. |
-| `INVALID_EVENT`            | No        | Event failed validation.                          |
+The read endpoints are `GET /api/v1/dashboard/websites/<name>?from=...&to=...`. They require that cookie and return `401` without a valid one. The website is worked out from the token, so the URL carries no Website ID.
 
-All three are final today. `retryable: true` is for rejections that can clear up later, such as a rate-limit window. To add a rule, add one entry to the registry and one check in the backend.
+`from` and `to` are required ISO 8601 datetimes with `Z` or an offset. `from` is inclusive and `to` is exclusive. A missing or malformed value returns `400`. Encode `+` in an offset as `%2B`.
+
+<name> Response Notes
+visitors
+[{ date, visitors }], by date Distinct visitors with a session started that day.
+sessions
+[{ date, sessions }], by date Sessions started that day.
+pageViews
+[{ page, viewCount }], top 10 page_view events by URL, without query string or hash.
+visitorStatus
+[{ newVisitorCount, returningVisitorCount }] New means first seen at or after from.
+busiestDays
+[{ weekday, hour, sessions }], by weekday, then hour Distinct sessions with any event. weekday is ISO (1 = Monday). Only slots with data are returned.
+topReferrers
+[{ referrer, viewCount }], top 10 page_view events by referrer host without www. (or null for direct), excluding own domain.
+
+- Dates, weekdays and hours are in the website's timezone. Days without data are left out.
+- `visitors` and `sessions` filter on `sessions.started_at`, which is when the backend first stored the session. `pageViews` and `busiestDays` filter on `events.occurred_at`, the client's time. An event delivered late can therefore fall on different days in different reports.
+
+### Custom queries
+
+`POST /api/v1/dashboard/websites/query` counts one event, optionally broken down by up to 5 properties. It needs the dashboard cookie.
+
+```json
+{
+  "eventName": "signup",
+  "metric": "event_count",
+  "dimensions": [{ "path": ["plan"], "dataType": "string" }],
+  "from": "2026-03-01T00:00:00Z",
+  "to": "2026-03-08T00:00:00Z"
+}
+```
+
+The response is `{ "data": [{ "dimensions": ["pro"], "value": 2 }] }`, largest first and at most 1000 rows.
+
+- `path` and `dataType` come from the property catalog (`GET .../websites/paths`). A property that is not cataloged for that event returns `400`.
+- Supported types are `string`, `number` and `boolean`. An event without the property, or with a value of another type, is counted under `null`.
+- `GET /api/v1/metrics` lists the metrics.
+
+To add a metric, add its id to `METRIC_IDS` in `packages/shared/src/schemas/query.ts` and define it in `modules/metrics/metrics.config.ts`. To add a clause, add a builder to `CLAUSES` in `modules/dashboard/query/query.builder.ts` (and a field to `QueryParts` if the clause is new to it).
 
 ## SDK delivery pipeline
 
@@ -393,11 +419,10 @@ erDiagram
 - The **dashboard token** and **recovery key** are independent secrets, stored only as hashes.
 - Visitor and session IDs are pseudonymous, not verified identities.
 - Ingestion checks that the website exists and that sessions belong to the claimed visitor.
+- Dashboard reads are scoped to the website that owns the token in the cookie.
 
 ## Known gaps
 
 Product-level limitations of the anonymous design (visitor identity, cross-device tracking, credential recovery) and the SDK's browser limitations are listed in [limitations.md](./limitations.md).
 
 - **No cross-tab coordination.** Each tab runs its own batcher over the same IndexedDB. Two tabs can send the same events, and starting a tab resets batches in `sending` without checking their age, so it can resend a batch another tab is sending. This is safe because ingestion is idempotent, but wasteful.
-- **No request timeout.** `fetch` has no deadline. A request that never gets an answer keeps its worker busy, and because a flush only ends when all of its workers are done, no further flush runs until the page is reloaded.
-- **Console output is not configurable.** The SDK writes warnings and errors to the browser console, and there is no debug switch to turn them off.
