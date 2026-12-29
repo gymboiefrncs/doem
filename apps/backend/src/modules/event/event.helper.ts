@@ -120,7 +120,7 @@ export const buildResponse = (
     result
   };
 };
-export type PathType = "string" | "number" | "boolean" | "object" | "array";
+export type PathType = "string" | "number" | "boolean" | "array";
 
 export interface DiscoveredPath {
   websiteId: string;
@@ -231,7 +231,7 @@ export function collectPropertyPaths(
         }
 
         if (isPlainObject(value)) {
-          addUnique(event.websiteId, event.eventName, path, "object");
+          // parent objects cannot be queried, so only their children are cataloged
           walk(value, path, depth + 1);
         }
       }

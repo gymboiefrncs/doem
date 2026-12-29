@@ -240,6 +240,7 @@ topReferrers
 The response is `{ "data": [{ "dimensions": ["pro"], "value": 2 }] }`, largest first and at most 1000 rows.
 
 - `path` and `dataType` come from the property catalog (`GET .../websites/paths`). A property that is not cataloged for that event returns `400`.
+- The catalog does not record parent objects, only the properties inside them. `{ "user": { "plan": "free" } }` adds `["user", "plan"]`, not `["user"]`.
 - Supported types are `string`, `number` and `boolean`. An event without the property, or with a value of another type, is counted under `null`.
 - `GET /api/v1/metrics` lists the metrics.
 

@@ -33,12 +33,6 @@ describe("collectPropertyPaths", () => {
       {
         websiteId: event.websiteId,
         eventName: "product_viewed",
-        path: ["user"],
-        dataType: "object"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
         path: ["user", "id"],
         dataType: "string"
       },

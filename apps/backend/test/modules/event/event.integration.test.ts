@@ -225,13 +225,12 @@ describe("eventService.trackBatch (service + real database)", () => {
         [websiteId, input.eventName]
       );
 
-      expect(paths).toHaveLength(6);
+      expect(paths).toHaveLength(5);
 
       expect(paths).toEqual(
         expect.arrayContaining([
           { path: ["productId"], data_type: "string" },
           { path: ["price"], data_type: "number" },
-          { path: ["user"], data_type: "object" },
           { path: ["user", "id"], data_type: "string" },
           { path: ["tags"], data_type: "array" },
           { path: ["tags", "[]"], data_type: "string" }
