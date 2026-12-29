@@ -58,7 +58,7 @@ export const propertyPathResponseSchema = z.array(
   z.object({
     properties: z.object({
       eventName: z.string(),
-      path: z.string(),
+      path: z.array(z.string()),
       dataType: z.string()
     })
   })
