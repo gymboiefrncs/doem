@@ -152,4 +152,41 @@ describe("filterNewPropertyPaths", () => {
 
     expect(result).toEqual([discovered]);
   });
+
+  describe("event name limit", () => {
+    const cataloged = Array.from({ length: 100 }, (_, index) => ({
+      websiteId: "website-1",
+      eventName: `event_${index}`
+    }));
+
+    it("skips a new event name once a website has 100", () => {
+      const discovered = makePath("website-1", "one_too_many", ["plan"], "string");
+
+      expect(filterNewPropertyPaths([discovered], [], cataloged)).toEqual([]);
+    });
+
+    it("still adds paths to an event name that is already cataloged", () => {
+      const discovered = makePath("website-1", "event_0", ["plan"], "string");
+
+      expect(filterNewPropertyPaths([discovered], [], cataloged)).toEqual([discovered]);
+    });
+
+    it("counts new event names within one batch", () => {
+      const last = [
+        makePath("website-1", "hundredth", ["plan"], "string"),
+        makePath("website-1", "hundredth", ["price"], "number")
+      ];
+      const over = makePath("website-1", "one_too_many", ["plan"], "string");
+
+      const result = filterNewPropertyPaths([...last, over], [], cataloged.slice(1));
+
+      expect(result).toEqual(last);
+    });
+
+    it("counts each website separately", () => {
+      const discovered = makePath("website-2", "signup", ["plan"], "string");
+
+      expect(filterNewPropertyPaths([discovered], [], cataloged)).toEqual([discovered]);
+    });
+  });
 });

@@ -246,11 +246,16 @@ export function collectPropertyPaths(
 interface ExistingPropertyPath extends DiscoveredPath {}
 
 const MAX_PATHS_PER_EVENT = 200;
+const MAX_EVENT_NAMES_PER_WEBSITE = 100;
+
+export type CatalogedEventName = Pick<DiscoveredPath, "websiteId" | "eventName">;
 
 export function filterNewPropertyPaths(
   discoveredPaths: DiscoveredPath[],
   existingPaths: ExistingPropertyPath[],
-  maxPaths = MAX_PATHS_PER_EVENT
+  catalogedEventNames: CatalogedEventName[] = [],
+  maxPaths = MAX_PATHS_PER_EVENT,
+  maxEventNames = MAX_EVENT_NAMES_PER_WEBSITE
 ): DiscoveredPath[] {
   const existingPathSets = new Map<string, Set<string>>();
   const existingEntrySets = new Map<string, Set<string>>();
@@ -265,6 +270,19 @@ export function filterNewPropertyPaths(
 
   function getEntryKey(path: string[], dataType: PathType) {
     return JSON.stringify([path, dataType]);
+  }
+
+  // Event names that already have a place in each website's catalog.
+  const eventNameSets = new Map<string, Set<string>>();
+
+  function getEventNames(websiteId: string) {
+    const names = eventNameSets.get(websiteId) ?? new Set<string>();
+    eventNameSets.set(websiteId, names);
+    return names;
+  }
+
+  for (const { websiteId, eventName } of catalogedEventNames) {
+    getEventNames(websiteId).add(eventName);
   }
 
   // Build sets from existing catalog entries.
@@ -299,6 +317,10 @@ export function filterNewPropertyPaths(
     // Already have this exact path and type.
     if (entries.has(entryKey)) continue;
 
+    // A new event name consumes one of the website's slots.
+    const eventNames = getEventNames(entry.websiteId);
+    if (!eventNames.has(entry.eventName) && eventNames.size >= maxEventNames) continue;
+
     // A new path consumes one catalog slot.
     if (!paths.has(pathKey)) {
       if (paths.size >= maxPaths) continue;
@@ -309,6 +331,7 @@ export function filterNewPropertyPaths(
     }
 
     entries.add(entryKey);
+    eventNames.add(entry.eventName);
     result.push(entry);
   }
 

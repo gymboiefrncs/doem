@@ -237,6 +237,33 @@ describe("eventService.trackBatch (service + real database)", () => {
         ])
       );
     });
+
+    it("stores an event over the event name limit without cataloging its properties", async () => {
+      await app.pg.query(
+        `
+          INSERT INTO property_paths (website_id, event_name, path, data_type)
+          SELECT $1, 'event_' || n, '{plan}', 'string'
+          FROM generate_series(1, 100) AS n
+        `,
+        [websiteId]
+      );
+      const over = ev({ eventName: "one_too_many", properties: { plan: "free" } });
+      const known = ev({ eventName: "event_1", properties: { price: 10 } });
+
+      const result = await batch([over, known]);
+
+      expect(result).toMatchObject({ accepted: 2, rejected: 0 });
+      expect(await count("events")).toBe(2);
+
+      const added = await rowsOf(
+        `
+          SELECT event_name, path
+          FROM property_paths
+          WHERE website_id = $1 AND (event_name = 'one_too_many' OR path = '{price}')
+        `
+      );
+      expect(added).toEqual([{ event_name: "event_1", path: ["price"] }]);
+    });
   });
 
   describe("duplicates and concurrency", () => {

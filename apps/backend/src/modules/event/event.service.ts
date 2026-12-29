@@ -63,7 +63,15 @@ export const eventService = (txManager: TransactionManager, repo: EventRepositor
 
         const existingPaths = await repo.findPropertyPaths(client, discoveredPaths);
 
-        const newPaths = filterNewPropertyPaths(discoveredPaths, existingPaths);
+        const catalogedEventNames = await repo.findCatalogedEventNames(client, [
+          ...new Set(discoveredPaths.map(({ websiteId }) => websiteId))
+        ]);
+
+        const newPaths = filterNewPropertyPaths(
+          discoveredPaths,
+          existingPaths,
+          catalogedEventNames
+        );
 
         if (newPaths.length > 0) {
           await repo.insertPropertyPaths(client, newPaths);

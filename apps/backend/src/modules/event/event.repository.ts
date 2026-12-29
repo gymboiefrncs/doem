@@ -1,6 +1,6 @@
 import type { TrackEventInput } from "@doem/shared";
 import type { PoolClient } from "pg";
-import { DiscoveredPath, PathType } from "./event.helper.js";
+import { CatalogedEventName, DiscoveredPath, PathType } from "./event.helper.js";
 
 export type VisitorRow = Pick<TrackEventInput, "websiteId" | "visitorId">;
 export type SessionRow = Pick<TrackEventInput, "websiteId" | "sessionId" | "visitorId">;
@@ -178,6 +178,24 @@ export const eventRepository = () => {
         path: row.path,
         dataType: row.data_type
       }));
+    },
+
+    async findCatalogedEventNames(
+      client: PoolClient,
+      websiteIds: string[]
+    ): Promise<CatalogedEventName[]> {
+      if (websiteIds.length === 0) return [];
+
+      const { rows } = await client.query<Pick<PropertyPathRow, "website_id" | "event_name">>(
+        `
+          SELECT DISTINCT website_id, event_name
+          FROM property_paths
+          WHERE website_id = ANY($1::uuid[])
+        `,
+        [websiteIds]
+      );
+
+      return rows.map((row) => ({ websiteId: row.website_id, eventName: row.event_name }));
     },
 
     async insertPropertyPaths(client: PoolClient, paths: DiscoveredPath[]): Promise<void> {
