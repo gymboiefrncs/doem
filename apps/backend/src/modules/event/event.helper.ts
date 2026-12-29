@@ -14,8 +14,8 @@ type ValidEventSessions = { validEvents: IndexedEvents[]; sessions: Map<string, 
 
 // Postgres cannot store a null character or an unpaired surrogate
 const UNSTORABLE_TEXT = /\u0000|\p{Surrogate}/u;
-// far beyond any real payload, but well within what JSON serialization and jsonb can handle
-const MAX_NESTING = 100;
+// `properties` is level 1. Real analytics data rarely needs more than a few levels.
+const MAX_NESTING = 8;
 
 const isStorable = (event: TrackEventInput): boolean => {
   // walked with a stack, so deep nesting cannot overflow the call stack

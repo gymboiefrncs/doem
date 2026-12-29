@@ -182,7 +182,7 @@ The route validates only the request envelope: `events` must hold 1 to 10 items,
 
 The service then runs this pass (`event.service.ts`). Steps 2 to 6 run in **one database transaction**. Step 7 runs in a second one, after the first has committed:
 
-1. **Per-event validation.** Each event is parsed against `trackEventSchema` on its own. An invalid event is rejected with `INVALID_EVENT` and the rest of the batch continues. IDs are lower cased, though the response repeats each `eventId` as it was sent. Also rejected is an event the database cannot store: one with a null character or an unpaired surrogate, or nested more than 100 levels deep.
+1. **Per-event validation.** Each event is parsed against `trackEventSchema` on its own. An invalid event is rejected with `INVALID_EVENT` and the rest of the batch continues. IDs are lower cased, though the response repeats each `eventId` as it was sent. Also rejected is an event the database cannot store: one with a null character or an unpaired surrogate, or with `properties` nested more than 8 levels deep (`properties` itself is level 1).
 2. **Website check.** One query finds which of the batch's Website IDs exist. Events for unknown websites are rejected with `WEBSITE_NOT_FOUND`.
 3. **In-batch session ownership.** The first event in the batch to claim a session fixes its visitor. Later events using that session with a different visitor are rejected with `SESSION_VISITOR_MISMATCH`.
 4. **Visitor upsert.** Visitors are inserted, or their first and last seen times are widened to cover the event times.

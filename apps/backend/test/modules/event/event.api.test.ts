@@ -319,6 +319,24 @@ describe(`POST ${ENDPOINT}`, () => {
       expect(await countEvents()).toBe(1);
     });
 
+    it("accepts properties 8 levels deep and rejects 9", async () => {
+      // `properties` is the first level, and each array adds one
+      const levels = (total: number) => {
+        let value: unknown = "leaf";
+        for (let level = 1; level < total; level++) value = [value];
+        return { a: value };
+      };
+
+      const response = await trackBatch([
+        ev({ properties: levels(8) }),
+        ev({ properties: levels(9) })
+      ]);
+
+      expect(response.json()).toMatchObject({
+        result: [{ status: "accepted" }, { status: "rejected", code: "INVALID_EVENT" }]
+      });
+    });
+
     it("rejects only the event whose properties are nested too deeply", async () => {
       // written as text, because serializing it here would overflow the test's own stack
       const nested = "[".repeat(20000) + "]".repeat(20000);
