@@ -69,6 +69,11 @@ export const filterByWebsite = (
     return false;
   });
 
+const widenRange = (range: { firstAt: number; lastAt: number } | undefined, time: number) => ({
+  firstAt: Math.min(range?.firstAt ?? time, time),
+  lastAt: Math.max(range?.lastAt ?? time, time)
+});
+
 export const filterBySessionOwnership = (
   items: IndexedEvents[],
   rejections: Rejections
@@ -86,13 +91,12 @@ export const filterBySessionOwnership = (
       continue;
     }
 
-    if (!existingSession) {
-      sessions.set(key, {
-        websiteId: event.websiteId,
-        visitorId: event.visitorId,
-        sessionId: event.sessionId
-      });
-    }
+    sessions.set(key, {
+      websiteId: event.websiteId,
+      visitorId: event.visitorId,
+      sessionId: event.sessionId,
+      ...widenRange(existingSession, event.timestamp)
+    });
 
     validEvents.push(item);
   }
@@ -107,7 +111,8 @@ export const collectVisitors = (items: IndexedEvents[]): Map<string, VisitorRow>
 
     visitors.set(key, {
       websiteId: event.websiteId,
-      visitorId: event.visitorId
+      visitorId: event.visitorId,
+      ...widenRange(visitors.get(key), event.timestamp)
     });
   }
   return visitors;

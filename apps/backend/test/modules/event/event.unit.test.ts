@@ -110,7 +110,13 @@ describe("filterBySessionOwnership", () => {
 
     expect(validEvents.map(({ event }) => event.eventId)).toEqual([first.eventId]);
     expect([...sessions.values()]).toEqual([
-      { websiteId: first.websiteId, sessionId: first.sessionId, visitorId: first.visitorId }
+      {
+        websiteId: first.websiteId,
+        sessionId: first.sessionId,
+        visitorId: first.visitorId,
+        firstAt: first.timestamp,
+        lastAt: first.timestamp
+      }
     ]);
     expect([...rejections]).toEqual([[1, "SESSION_VISITOR_MISMATCH"]]);
   });
@@ -137,7 +143,12 @@ describe("collectVisitors", () => {
     const visitors = collectVisitors(indexed([first, repeat]));
 
     expect([...visitors.values()]).toEqual([
-      { websiteId: first.websiteId, visitorId: first.visitorId }
+      {
+        websiteId: first.websiteId,
+        visitorId: first.visitorId,
+        firstAt: Math.min(first.timestamp, repeat.timestamp),
+        lastAt: Math.max(first.timestamp, repeat.timestamp)
+      }
     ]);
   });
 

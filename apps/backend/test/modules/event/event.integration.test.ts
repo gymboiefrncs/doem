@@ -591,4 +591,56 @@ describe("eventService.trackBatch (service + real database)", () => {
       expect(await catalog()).toHaveLength(100);
     });
   });
+
+  describe("event times", () => {
+    const hoursAgo = (hours: number) => Date.now() - hours * 60 * 60 * 1000;
+
+    const times = async () => {
+      const [row] = await rowsOf(
+        `
+          SELECT v.first_seen_at, v.last_seen_at, s.started_at, s.last_activity_at
+          FROM visitors v
+          JOIN sessions s USING (website_id, visitor_id)
+          WHERE v.website_id = $1
+        `
+      );
+
+      return {
+        first: [row.first_seen_at.getTime(), row.started_at.getTime()],
+        last: [row.last_seen_at.getTime(), row.last_activity_at.getTime()]
+      };
+    };
+
+    it("dates a late visitor and session by the events, not by when they arrived", async () => {
+      const early = ev({ timestamp: hoursAgo(40) });
+      const later = ev({
+        visitorId: early.visitorId,
+        sessionId: early.sessionId,
+        timestamp: hoursAgo(39)
+      });
+
+      await batch([later, early]);
+
+      expect(await times()).toEqual({
+        first: [early.timestamp, early.timestamp],
+        last: [later.timestamp, later.timestamp]
+      });
+    });
+
+    it("widens the range when batches arrive out of order", async () => {
+      const middle = ev({ timestamp: hoursAgo(20) });
+      const same = { visitorId: middle.visitorId, sessionId: middle.sessionId };
+      const newest = ev({ ...same, timestamp: hoursAgo(1) });
+      const oldest = ev({ ...same, timestamp: hoursAgo(30) });
+
+      await batch([middle]);
+      await batch([newest]);
+      await batch([oldest]);
+
+      expect(await times()).toEqual({
+        first: [oldest.timestamp, oldest.timestamp],
+        last: [newest.timestamp, newest.timestamp]
+      });
+    });
+  });
 });

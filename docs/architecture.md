@@ -185,8 +185,8 @@ The service then runs this pass (`event.service.ts`). Steps 2 to 6 run in **one 
 1. **Per-event validation.** Each event is parsed against `trackEventSchema` on its own. An invalid event is rejected with `INVALID_EVENT` and the rest of the batch continues. So is an event the database cannot store: one with a null character or an unpaired surrogate, or nested more than 100 levels deep.
 2. **Website check.** One query finds which of the batch's Website IDs exist. Events for unknown websites are rejected with `WEBSITE_NOT_FOUND`.
 3. **In-batch session ownership.** The first event in the batch to claim a session fixes its visitor. Later events using that session with a different visitor are rejected with `SESSION_VISITOR_MISMATCH`.
-4. **Visitor upsert.** Visitors are inserted, or `last_seen_at` is bumped.
-5. **Session upsert with ownership check.** Sessions are inserted, or `last_activity_at` is bumped, **only if the stored `visitor_id` matches**. Only sessions that were inserted or matched are returned. Events whose session is missing from the result are rejected with `SESSION_VISITOR_MISMATCH`.
+4. **Visitor upsert.** Visitors are inserted, or their first and last seen times are widened to cover the event times.
+5. **Session upsert with ownership check.** Sessions are inserted, or their start and last activity times are widened to cover the event times, **only if the stored `visitor_id` matches**. Only sessions that were inserted or matched are returned. Events whose session is missing from the result are rejected with `SESSION_VISITOR_MISMATCH`.
 6. **Event insert.** Accepted events are inserted with `ON CONFLICT (website_id, event_id) DO NOTHING`.
 7. **Property catalog.** Property paths are recorded from the events that step 6 actually inserted, so a duplicate cannot add to the catalog. The website rows are locked first, so concurrent batches cannot exceed the catalog limits.
 8. **Response.** `buildResponse` returns `received`, `accepted`, `rejected`, and a `result` entry per event, in input order. A rejected entry carries `code`, `retryable`, and `reason`.
@@ -223,7 +223,7 @@ topReferrers
 [{ referrer, viewCount }], top 10 page_view events by referrer host without www. (or null for direct), excluding own domain.
 
 - Dates, weekdays and hours are in the website's timezone. Days without data are left out.
-- `visitors` and `sessions` filter on `sessions.started_at`, which is when the backend first stored the session. `pageViews` and `busiestDays` filter on `events.occurred_at`, the client's time. An event delivered late can therefore fall on different days in different reports.
+- `visitors` and `sessions` filter on `sessions.started_at`, the time of the earliest event in the session. `pageViews` and `busiestDays` filter on `events.occurred_at`. Both are the client's time, so a late delivery does not move an event to another day.
 
 ### Custom queries
 
