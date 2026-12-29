@@ -336,4 +336,25 @@ describe(`POST ${ENDPOINT}`, () => {
       expect(await countEvents()).toBe(1);
     });
   });
+
+  describe("client errors", () => {
+    it("returns 413 for a body over the size limit", async () => {
+      const response = await trackBatch([ev({ properties: { a: "x".repeat(70000) } })]);
+
+      expect(response.statusCode).toBe(413);
+      expect(response.json()).toMatchObject({ status: 413, title: "Payload Too Large" });
+    });
+
+    it("returns 415 for an unsupported content type", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: ENDPOINT,
+        payload: "x",
+        headers: { "content-type": "application/xml" }
+      });
+
+      expect(response.statusCode).toBe(415);
+      expect(response.json()).toMatchObject({ status: 415, title: "Unsupported Media Type" });
+    });
+  });
 });

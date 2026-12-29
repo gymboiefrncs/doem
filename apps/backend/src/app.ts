@@ -1,3 +1,4 @@
+import { STATUS_CODES } from "node:http";
 import Fastify from "fastify";
 import postgres from "@fastify/postgres";
 import fastifyEnv from "@fastify/env";
@@ -84,6 +85,16 @@ export const buildApp = async () => {
           title: "Gateway timeout",
           status: 504,
           detail: "The request took too long to process"
+        });
+      }
+
+      // other client errors raised by Fastify, such as 413 and 415, keep their status
+      if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+        return reply.status(err.statusCode).send({
+          type: "about:blank",
+          title: STATUS_CODES[err.statusCode],
+          status: err.statusCode,
+          detail: err.message
         });
       }
     }
