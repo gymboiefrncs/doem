@@ -68,3 +68,16 @@ export const limitDashboardAccess = createRateLimiter({
   points: 15,
   duration: 15 * 60
 });
+
+// shared by all dashboard GET routes
+export const limitDashboardReads = createRateLimiter({
+  keyPrefix: "dashboard-read",
+  points: 120,
+  duration: 60
+});
+
+export const limitDashboardQuery = createRateLimiter({
+  keyPrefix: "dashboard-query",
+  points: 30,
+  duration: 60
+});

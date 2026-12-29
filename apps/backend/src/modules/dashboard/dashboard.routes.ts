@@ -12,7 +12,11 @@ import {
   querySpecificationSchema,
   websiteIdParamsSchema
 } from "@doem/shared";
-import { limitDashboardAccess } from "../../utils/rateLimiter.js";
+import {
+  limitDashboardAccess,
+  limitDashboardQuery,
+  limitDashboardReads
+} from "../../utils/rateLimiter.js";
 
 export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
   const repository = dashboardRepository(fastify.pg);
@@ -31,8 +35,12 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
   );
   fastify.delete("/access", controller.clearAccess);
 
+  const authenticate = authenticateDashboard(service);
+
+  // In both groups the limiter is added before authentication, so bad tokens count too
   fastify.register(async (protectedRoutes) => {
-    protectedRoutes.addHook("preHandler", authenticateDashboard(service));
+    protectedRoutes.addHook("preHandler", limitDashboardReads);
+    protectedRoutes.addHook("preHandler", authenticate);
 
     // Add protected routes here
     protectedRoutes.get<{ Querystring: QueryDateSchema }>(
@@ -96,6 +104,11 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     );
 
     protectedRoutes.get("/websites/paths", controller.getPropertyPaths);
+  });
+
+  fastify.register(async (protectedRoutes) => {
+    protectedRoutes.addHook("preHandler", limitDashboardQuery);
+    protectedRoutes.addHook("preHandler", authenticate);
 
     protectedRoutes.post<{ Body: QuerySpecification }>(
       "/websites/query",

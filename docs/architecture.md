@@ -243,6 +243,7 @@ The response is `{ "data": [{ "dimensions": ["pro"], "value": 2 }] }`, largest f
 - The catalog does not record parent objects, only the properties inside them. `{ "user": { "plan": "free" } }` adds `["user", "plan"]`, not `["user"]`.
 - The catalog holds up to 200 property paths per event name, and properties for up to 100 event names per website. Events over either limit are still stored and counted, but the properties that did not fit cannot be used in queries.
 - Supported types are `string`, `number` and `boolean`. An event without the property, or with a value of another type, is counted under `null`.
+- Dashboard rate limits, per IP: the query endpoint allows 30 requests a minute. All `GET .../websites/*` endpoints share 120 a minute.
 - `GET /api/v1/metrics` lists the metrics.
 
 To add a metric, add its id to `METRIC_IDS` in `packages/shared/src/schemas/query.ts` and define it in `modules/metrics/metrics.config.ts`. To add a clause, add a builder to `CLAUSES` in `modules/dashboard/query/query.builder.ts` (and a field to `QueryParts` if the clause is new to it).
