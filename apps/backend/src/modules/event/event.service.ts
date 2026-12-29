@@ -10,6 +10,7 @@ import {
   filterByValidatedSessions,
   filterByValidation,
   filterByWebsite,
+  filterInsertedEvents,
   filterNewPropertyPaths,
   type Rejections
 } from "./event.helper.js";
@@ -52,14 +53,14 @@ export const eventService = (txManager: TransactionManager, repo: EventRepositor
           rejections
         );
 
-        if (acceptedEvents.length > 0) {
-          await repo.insertEvents(
-            client,
-            acceptedEvents.map(({ event }) => event)
-          );
-        }
+        const insertedKeys = await repo.insertEvents(
+          client,
+          acceptedEvents.map(({ event }) => event)
+        );
 
-        const discoveredPaths = collectPropertyPaths(acceptedEvents);
+        const discoveredPaths = collectPropertyPaths(
+          filterInsertedEvents(acceptedEvents, insertedKeys)
+        );
 
         const existingPaths = await repo.findPropertyPaths(client, discoveredPaths);
 

@@ -502,4 +502,35 @@ describe("eventService.trackBatch (service + real database)", () => {
       ]);
     });
   });
+
+  describe("property catalog", () => {
+    const catalog = () =>
+      rowsOf("SELECT event_name, path FROM property_paths WHERE website_id = $1 ORDER BY path");
+
+    it("ignores the properties of an event that was already stored", async () => {
+      const first = ev({ eventName: "signup", properties: { plan: "free" } });
+      await batch([first]);
+
+      const result = await batch([{ ...first, eventName: "other", properties: { extra: 1 } }]);
+
+      expect(result).toMatchObject({ accepted: 1, rejected: 0 });
+      expect(await catalog()).toEqual([{ event_name: "signup", path: ["plan"] }]);
+    });
+
+    it("catalogs only the first copy of an eventId repeated within a batch", async () => {
+      const first = ev({ properties: { one: 1 } });
+
+      await batch([first, { ...first, properties: { two: 2 } }]);
+
+      expect(await catalog()).toEqual([{ event_name: "page_view", path: ["one"] }]);
+    });
+
+    it("catalogs an event whose eventId was sent in upper case", async () => {
+      const input = ev({ eventId: randomUUID().toUpperCase(), properties: { plan: "free" } });
+
+      await batch([input]);
+
+      expect(await catalog()).toEqual([{ event_name: "page_view", path: ["plan"] }]);
+    });
+  });
 });

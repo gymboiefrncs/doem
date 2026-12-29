@@ -101,6 +101,19 @@ export const filterByValidatedSessions = (
     return false;
   });
 
+/** The events that were actually stored: duplicates are left out, keeping the first copy. */
+export const filterInsertedEvents = (
+  items: IndexedEvents[],
+  insertedKeys: Set<string>
+): IndexedEvents[] => {
+  const remaining = new Set(insertedKeys);
+
+  // the database returns UUIDs in lower case, whatever case they were sent in
+  return items.filter(({ event }) =>
+    remaining.delete(eventKey(event.websiteId, event.eventId.toLowerCase()))
+  );
+};
+
 export const buildResponse = (
   events: TrackEventEnvelopeInput["events"],
   rejections: Rejections
