@@ -12,12 +12,48 @@ import {
   filterByWebsite,
   filterInsertedEvents,
   filterNewPropertyPaths,
+  type DiscoveredPath,
   type Rejections
 } from "./event.helper.js";
 
 type EventRepository = ReturnType<typeof eventRepository>;
 
-export const eventService = (txManager: TransactionManager, repo: EventRepository) => {
+interface Logger {
+  error(details: object, message: string): void;
+}
+
+export const eventService = (
+  txManager: TransactionManager,
+  repo: EventRepository,
+  logger: Logger = console
+) => {
+  // runs after the events are committed, so a failure here cannot lose them
+  const updateCatalog = async (discoveredPaths: DiscoveredPath[]) => {
+    if (discoveredPaths.length === 0) return;
+
+    try {
+      await txManager.run(async (client) => {
+        const existingPaths = await repo.findPropertyPaths(client, discoveredPaths);
+
+        const catalogedEventNames = await repo.findCatalogedEventNames(client, [
+          ...new Set(discoveredPaths.map(({ websiteId }) => websiteId))
+        ]);
+
+        const newPaths = filterNewPropertyPaths(
+          discoveredPaths,
+          existingPaths,
+          catalogedEventNames
+        );
+
+        if (newPaths.length > 0) {
+          await repo.insertPropertyPaths(client, newPaths);
+        }
+      });
+    } catch (error) {
+      logger.error({ err: error }, "Failed to update the property catalog");
+    }
+  };
+
   return {
     async trackBatch(data: TrackEventEnvelopeInput): Promise<TrackEventBatchResponse> {
       const { events } = data;
@@ -26,7 +62,7 @@ export const eventService = (txManager: TransactionManager, repo: EventRepositor
       // validate each event on its own, so a malformed event never fails the whole batch
       const validatedEvents = filterByValidation(events, rejections);
 
-      await txManager.run(async (client) => {
+      const storedEvents = await txManager.run(async (client) => {
         const websiteIds = [...new Set(validatedEvents.map(({ event }) => event.websiteId))];
 
         const existingWebsites = await repo.findExistingWebsites(client, websiteIds);
@@ -58,26 +94,10 @@ export const eventService = (txManager: TransactionManager, repo: EventRepositor
           acceptedEvents.map(({ event }) => event)
         );
 
-        const discoveredPaths = collectPropertyPaths(
-          filterInsertedEvents(acceptedEvents, insertedKeys)
-        );
-
-        const existingPaths = await repo.findPropertyPaths(client, discoveredPaths);
-
-        const catalogedEventNames = await repo.findCatalogedEventNames(client, [
-          ...new Set(discoveredPaths.map(({ websiteId }) => websiteId))
-        ]);
-
-        const newPaths = filterNewPropertyPaths(
-          discoveredPaths,
-          existingPaths,
-          catalogedEventNames
-        );
-
-        if (newPaths.length > 0) {
-          await repo.insertPropertyPaths(client, newPaths);
-        }
+        return filterInsertedEvents(acceptedEvents, insertedKeys);
       });
+
+      await updateCatalog(collectPropertyPaths(storedEvents));
 
       return buildResponse(events, rejections);
     }

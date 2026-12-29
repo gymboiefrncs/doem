@@ -532,5 +532,23 @@ describe("eventService.trackBatch (service + real database)", () => {
 
       expect(await catalog()).toEqual([{ event_name: "page_view", path: ["plan"] }]);
     });
+
+    it("keeps the events when the catalog cannot be updated", async () => {
+      const repository = eventRepository();
+      repository.insertPropertyPaths = async (client) => {
+        await client.query("SELECT 1/0");
+      };
+      const errors: string[] = [];
+      const failing = eventService(txManager, repository, {
+        error: (_details, message) => errors.push(message)
+      });
+
+      const result = await failing.trackBatch({ events: [ev()] });
+
+      expect(result).toMatchObject({ accepted: 1, rejected: 0 });
+      expect(await count("events")).toBe(1);
+      expect(await catalog()).toEqual([]);
+      expect(errors).toEqual(["Failed to update the property catalog"]);
+    });
   });
 });

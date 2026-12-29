@@ -180,7 +180,7 @@ Details:
 
 The route validates only the request envelope: `events` must hold 1 to 10 items, and each item needs a UUID `eventId`, because results are keyed by it (`trackEventEnvelopeSchema`). Everything else is judged per event, so one bad event never fails the batch.
 
-The service then runs this pass (`event.service.ts`). Steps 2 to 7 run in **one database transaction**:
+The service then runs this pass (`event.service.ts`). Steps 2 to 6 run in **one database transaction**. Step 7 runs in a second one, after the first has committed:
 
 1. **Per-event validation.** Each event is parsed against `trackEventSchema` on its own. An invalid event is rejected with `INVALID_EVENT` and the rest of the batch continues.
 2. **Website check.** One query finds which of the batch's Website IDs exist. Events for unknown websites are rejected with `WEBSITE_NOT_FOUND`.
@@ -195,7 +195,8 @@ Notes:
 
 - A duplicate event (already stored) is **not** a rejection. It is reported as `accepted`, so the SDK can safely delete it after a lost acknowledgement.
 - Visitor and session upserts are sorted by key so concurrent batches take row locks in a consistent order and avoid deadlocks.
-- Any unexpected error rolls back the whole batch and returns `500`. The SDK treats a `5xx` as a transient failure and retries the batch (see [Request failures](#request-failures)).
+- A failure in step 7 is logged and the request still succeeds. The events stay stored, and a later event with the same properties catalogs them.
+- An unexpected error in steps 2 to 6 rolls back the whole batch and returns `500`. The SDK treats a `5xx` as a transient failure and retries the batch (see [Request failures](#request-failures)).
 - An invalid envelope returns `400` for the whole batch. The SDK treats that as permanent and drops the batch.
 - All inserts use `UNNEST` arrays, so a batch costs a fixed number of queries.
 
