@@ -10,7 +10,7 @@ import { buildTrackEventInput } from "../../setup/factories.js";
 const indexed = (...events: TrackEventInput[]) => events.map((event, index) => ({ event, index }));
 
 describe("collectPropertyPaths", () => {
-  it("discovers nested properties and homogeneous primitive arrays", () => {
+  it("discovers nested properties and leaves out arrays", () => {
     const event = buildTrackEventInput({
       eventName: "product_viewed",
       properties: {
@@ -41,30 +41,6 @@ describe("collectPropertyPaths", () => {
         eventName: "product_viewed",
         path: ["user", "active"],
         dataType: "boolean"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["tags"],
-        dataType: "array"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["tags", "[]"],
-        dataType: "string"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["scores"],
-        dataType: "array"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["scores", "[]"],
-        dataType: "number"
       }
     ]);
   });

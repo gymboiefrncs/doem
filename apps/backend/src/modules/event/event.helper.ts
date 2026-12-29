@@ -133,7 +133,7 @@ export const buildResponse = (
     result
   };
 };
-export type PathType = "string" | "number" | "boolean" | "array";
+export type PathType = "string" | "number" | "boolean";
 
 export interface DiscoveredPath {
   websiteId: string;
@@ -169,16 +169,6 @@ function getPrimitiveType(value: unknown): "string" | "number" | "boolean" | nul
   if (typeof value === "number" && Number.isFinite(value)) return "number";
 
   return null;
-}
-
-function getHomogeneousPrimitiveArrayType(arr: unknown[]): "string" | "number" | "boolean" | null {
-  if (arr.length === 0) return null;
-
-  const firstType = getPrimitiveType(arr[0]);
-
-  if (!firstType) return null;
-
-  return arr.every((item) => getPrimitiveType(item) === firstType) ? firstType : null;
 }
 
 export function collectPropertyPaths(
@@ -232,17 +222,7 @@ export function collectPropertyPaths(
           continue;
         }
 
-        if (Array.isArray(value)) {
-          const elementType = getHomogeneousPrimitiveArrayType(value);
-
-          if (elementType) {
-            addUnique(event.websiteId, event.eventName, path, "array");
-            addUnique(event.websiteId, event.eventName, [...path, "[]"], elementType);
-          }
-
-          continue;
-        }
-
+        // arrays are not plain objects, so they are left out of the catalog
         if (isPlainObject(value)) {
           // parent objects cannot be queried, so only their children are cataloged
           walk(value, path, depth + 1);

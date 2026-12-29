@@ -243,6 +243,7 @@ The response is `{ "data": [{ "dimensions": ["pro"], "value": 2 }] }`, largest f
 
 - `path` and `dataType` come from the property catalog (`GET .../websites/paths`). A property that is not cataloged for that event returns `400`.
 - The catalog does not record parent objects, only the properties inside them. `{ "user": { "plan": "free" } }` adds `["user", "plan"]`, not `["user"]`.
+- Arrays are not cataloged, so they cannot be used as dimensions. They are still stored with the event.
 - The catalog holds up to 200 property paths per event name, and properties for up to 100 event names per website. Events over either limit are still stored and counted, but the properties that did not fit cannot be used in queries.
 - Supported types are `string`, `number` and `boolean`. An event without the property, or with a value of another type, is counted under `null`.
 - Dashboard rate limits, per IP: the query endpoint allows 30 requests a minute. All `GET .../websites/*` endpoints share 120 a minute.
