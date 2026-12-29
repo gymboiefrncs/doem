@@ -12,6 +12,30 @@ export type Rejections = Map<number, RejectionCode>;
 type IndexedEvents = { event: TrackEventInput; index: number };
 type ValidEventSessions = { validEvents: IndexedEvents[]; sessions: Map<string, SessionRow> };
 
+// Postgres cannot store a null character or an unpaired surrogate
+const UNSTORABLE_TEXT = /\u0000|\p{Surrogate}/u;
+// far beyond any real payload, but well within what JSON serialization and jsonb can handle
+const MAX_NESTING = 100;
+
+const isStorable = (event: TrackEventInput): boolean => {
+  // walked with a stack, so deep nesting cannot overflow the call stack
+  const pending: [value: unknown, depth: number][] = [[event, 0]];
+
+  while (pending.length > 0) {
+    const [value, depth] = pending.pop()!;
+
+    if (typeof value === "string" && UNSTORABLE_TEXT.test(value)) return false;
+    if (typeof value !== "object" || value === null) continue;
+    if (depth > MAX_NESTING) return false;
+
+    for (const [key, child] of Object.entries(value)) {
+      pending.push([key, depth + 1], [child, depth + 1]);
+    }
+  }
+
+  return true;
+};
+
 /**
  * Validates each event on its own, so one malformed event does not fail the batch.
  * Indexes refer to positions in the original request.
@@ -24,7 +48,7 @@ export const filterByValidation = (
 
   rawEvents.forEach((raw, index) => {
     const parsed = trackEventSchema.safeParse(raw);
-    if (parsed.success) {
+    if (parsed.success && isStorable(parsed.data)) {
       valid.push({ event: parsed.data, index });
     } else {
       rejections.set(index, "INVALID_EVENT");

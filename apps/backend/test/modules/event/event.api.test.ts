@@ -297,4 +297,43 @@ describe(`POST ${ENDPOINT}`, () => {
       expect(response.statusCode).toBe(400);
     });
   });
+
+  describe("text the database cannot store", () => {
+    it.each([
+      ["a null character in a property value", { properties: { a: "bad\u0000" } }],
+      ["a null character in a property key", { properties: { "bad\u0000": 1 } }],
+      ["a null character deep in a property", { properties: { a: [{ b: "\u0000" }] } }],
+      ["a null character in the title", { title: "bad\u0000" }],
+      ["half of a surrogate pair", { properties: { a: "\ud800" } }]
+    ])("rejects only the event with %s", async (_, overrides) => {
+      const good = ev({ properties: { emoji: "\ud83d\ude00" } });
+
+      const response = await trackBatch([good, ev(overrides)]);
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toMatchObject({
+        accepted: 1,
+        rejected: 1,
+        result: [{ status: "accepted" }, { status: "rejected", code: "INVALID_EVENT" }]
+      });
+      expect(await countEvents()).toBe(1);
+    });
+
+    it("rejects only the event whose properties are nested too deeply", async () => {
+      // written as text, because serializing it here would overflow the test's own stack
+      const nested = "[".repeat(20000) + "]".repeat(20000);
+      const deep = JSON.stringify(ev({ properties: { a: 0 } })).replace('"a":0', `"a":${nested}`);
+
+      const response = await app.inject({
+        method: "POST",
+        url: ENDPOINT,
+        payload: `{"events":[${JSON.stringify(ev())},${deep}]}`,
+        headers: { "content-type": "application/json" }
+      });
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toMatchObject({ accepted: 1, rejected: 1 });
+      expect(await countEvents()).toBe(1);
+    });
+  });
 });
