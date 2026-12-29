@@ -188,7 +188,7 @@ The service then runs this pass (`event.service.ts`). Steps 2 to 6 run in **one 
 4. **Visitor upsert.** Visitors are inserted, or `last_seen_at` is bumped.
 5. **Session upsert with ownership check.** Sessions are inserted, or `last_activity_at` is bumped, **only if the stored `visitor_id` matches**. Only sessions that were inserted or matched are returned. Events whose session is missing from the result are rejected with `SESSION_VISITOR_MISMATCH`.
 6. **Event insert.** Accepted events are inserted with `ON CONFLICT (website_id, event_id) DO NOTHING`.
-7. **Property catalog.** Property paths are recorded from the events that step 6 actually inserted, so a duplicate cannot add to the catalog.
+7. **Property catalog.** Property paths are recorded from the events that step 6 actually inserted, so a duplicate cannot add to the catalog. The website rows are locked first, so concurrent batches cannot exceed the catalog limits.
 8. **Response.** `buildResponse` returns `received`, `accepted`, `rejected`, and a `result` entry per event, in input order. A rejected entry carries `code`, `retryable`, and `reason`.
 
 Notes:

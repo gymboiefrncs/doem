@@ -33,11 +33,14 @@ export const eventService = (
 
     try {
       await txManager.run(async (client) => {
+        const websiteIds = [...new Set(discoveredPaths.map(({ websiteId }) => websiteId))];
+
+        // must come before reading the catalog
+        await repo.lockWebsites(client, websiteIds);
+
         const existingPaths = await repo.findPropertyPaths(client, discoveredPaths);
 
-        const catalogedEventNames = await repo.findCatalogedEventNames(client, [
-          ...new Set(discoveredPaths.map(({ websiteId }) => websiteId))
-        ]);
+        const catalogedEventNames = await repo.findCatalogedEventNames(client, websiteIds);
 
         const newPaths = filterNewPropertyPaths(
           discoveredPaths,

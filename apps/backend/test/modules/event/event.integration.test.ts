@@ -550,5 +550,47 @@ describe("eventService.trackBatch (service + real database)", () => {
       expect(await catalog()).toEqual([]);
       expect(errors).toEqual(["Failed to update the property catalog"]);
     });
+
+    // holds each transaction open after it reads the catalog, so that concurrent reads overlap
+    const sendTogether = async (...events: ReturnType<typeof ev>[]) => {
+      const repository = eventRepository();
+      const read = repository.findCatalogedEventNames;
+      repository.findCatalogedEventNames = async (client, websiteIds) => {
+        const names = await read(client, websiteIds);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return names;
+      };
+      const slow = eventService(txManager, repository);
+      await Promise.all(events.map((event) => slow.trackBatch({ events: [event] })));
+    };
+
+    const fill = (names: string, paths: string, total: number) =>
+      app.pg.query(
+        `
+          INSERT INTO property_paths (website_id, event_name, path, data_type)
+          SELECT $1, ${names}, ARRAY[${paths}], 'string'
+          FROM generate_series(1, ${total}) AS n
+        `,
+        [websiteId]
+      );
+
+    it("does not let concurrent batches pass the path limit", async () => {
+      await fill("'signup'", "'key_' || n", 199);
+
+      await sendTogether(
+        ev({ eventName: "signup", properties: { a: 1 } }),
+        ev({ eventName: "signup", properties: { b: 1 } })
+      );
+
+      expect(await catalog()).toHaveLength(200);
+    });
+
+    it("does not let concurrent batches pass the event name limit", async () => {
+      await fill("'event_' || n", "'plan'", 99);
+
+      await sendTogether(ev({ eventName: "first" }), ev({ eventName: "second" }));
+
+      expect(await catalog()).toHaveLength(100);
+    });
   });
 });

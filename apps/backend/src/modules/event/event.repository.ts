@@ -145,6 +145,24 @@ export const eventRepository = () => {
       return new Set(insertedEvents.map((row) => eventKey(row.website_id, row.event_id)));
     },
 
+    /**
+     * Makes catalog updates for the same website wait for each other until commit, so that the
+     * limits hold. NO KEY UPDATE does not block the foreign key checks of ingestion.
+     * Ordering by id keeps batches that share websites from deadlocking.
+     */
+    async lockWebsites(client: PoolClient, websiteIds: string[]): Promise<void> {
+      await client.query(
+        `
+          SELECT id
+          FROM websites
+          WHERE id = ANY($1::uuid[])
+          ORDER BY id
+          FOR NO KEY UPDATE
+        `,
+        [websiteIds]
+      );
+    },
+
     async findPropertyPaths(
       client: PoolClient,
       discoveredPaths: DiscoveredPath[]
