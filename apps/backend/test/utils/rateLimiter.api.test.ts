@@ -1,6 +1,6 @@
 import Fastify, { type FastifyRequest, type preHandlerAsyncHookHandler } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRateLimiter } from "../../src/utils/rateLimiter";
+import { createRateLimiter } from "../../src/utils/rateLimiter.js";
 
 /** The same key the event route uses for its per-site limit: `ip:websiteId`. */
 const siteKey = (request: FastifyRequest) => {

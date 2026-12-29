@@ -29,7 +29,7 @@ describe("websiteService.register", () => {
 
   it("persists hashes, never the plaintext secrets", async () => {
     const { dashboardAccessToken, recoveryKey } = await service.register(input);
-    const [row] = repo.insert.mock.calls[0];
+    const [row] = repo.insert.mock.calls[0]!;
 
     expect(row.dashboardAccessTokenHash).toBe(hashSecret(dashboardAccessToken, TOKEN_SECRET));
     expect(row.recoveryKeyHash).toBe(hashSecret(recoveryKey, TOKEN_SECRET));
