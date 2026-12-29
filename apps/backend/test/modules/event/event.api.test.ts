@@ -357,4 +357,22 @@ describe(`POST ${ENDPOINT}`, () => {
       expect(response.json()).toMatchObject({ status: 415, title: "Unsupported Media Type" });
     });
   });
+
+  describe("upper case ids", () => {
+    it("accepts them, and answers with the eventId as it was sent", async () => {
+      const event = ev();
+      const upper = {
+        ...event,
+        eventId: event.eventId.toUpperCase(),
+        websiteId: event.websiteId.toUpperCase(),
+        visitorId: event.visitorId.toUpperCase(),
+        sessionId: event.sessionId.toUpperCase()
+      };
+
+      const response = await trackBatch([upper]);
+
+      expect(response.json().result).toEqual([{ eventId: upper.eventId, status: "accepted" }]);
+      expect(await countEvents()).toBe(1);
+    });
+  });
 });

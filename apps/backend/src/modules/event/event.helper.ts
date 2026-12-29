@@ -137,10 +137,7 @@ export const filterInsertedEvents = (
 ): IndexedEvents[] => {
   const remaining = new Set(insertedKeys);
 
-  // the database returns UUIDs in lower case, whatever case they were sent in
-  return items.filter(({ event }) =>
-    remaining.delete(eventKey(event.websiteId, event.eventId.toLowerCase()))
-  );
+  return items.filter(({ event }) => remaining.delete(eventKey(event.websiteId, event.eventId)));
 };
 
 export const buildResponse = (

@@ -59,7 +59,8 @@ export const limitBySite = createRateLimiter({
   duration: 60,
   key: (request) => {
     const id = (request.body as { events?: { websiteId?: unknown }[] })?.events?.[0]?.websiteId;
-    return typeof id === "string" ? `${request.ip}:${id}` : null;
+    // lower cased, so that changing the case does not give a new allowance
+    return typeof id === "string" ? `${request.ip}:${id.toLowerCase()}` : null;
   }
 });
 
