@@ -23,12 +23,12 @@ How should the backend handle such events?
 
 ## Decision Outcome
 
-Chosen option: "check each event", rejecting it with `INVALID_EVENT`. `properties` can be nested at most 8 levels deep, counting `properties` itself as level 1. The check uses its own stack, so deep data cannot overflow the call stack. Request size stays limited to 64 KB. The SDK limits events to 5 KB, but the backend does not enforce a per-event size.
+Chosen option: "check each event", rejecting it with `INVALID_EVENT`. This extends [005](./005-process-batch-events-individually.md). `properties` has a maximum nesting depth. The check uses its own stack, so deep data cannot overflow the call stack.
 
 ## Consequences
 
 - Good, because the other events in the batch are saved.
 - Good, because unusable events are no longer retried.
 - Bad, because every event is walked once more before saving.
-- Bad, because an event nested more than 8 levels is rejected for good.
-- Bad, because the depth limit does little to limit storage, and a direct API caller can send an event larger than 5 KB.
+- Bad, because an event nested beyond the maximum depth is rejected for good.
+- Bad, because a depth limit does little to limit storage.

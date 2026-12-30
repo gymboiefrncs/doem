@@ -25,7 +25,7 @@ How should they be limited?
 
 ## Decision Outcome
 
-Chosen option: "shared reads and separate queries". Per IP address, all dashboard `GET /websites/*` routes share 120 requests a minute, and the query route allows 30. Both limits are applied before authentication.
+Chosen option: "shared reads and separate queries". Per IP address, the dashboard read routes share one limit, and the custom query route has a separate, lower one. Both limits are applied before authentication.
 
 ## Consequences
 
@@ -33,4 +33,4 @@ Chosen option: "shared reads and separate queries". Per IP address, all dashboar
 - Good, because guessing tokens on these routes is limited.
 - Bad, because people behind one IP address share the limits.
 - Bad, because counts are kept in memory, so they reset on restart and are not shared between server instances.
-- Bad, because with `trustProxy: true` a caller can fake their IP address. This must be fixed before deployment.
+- Bad, because the limits are only as reliable as the client IP address reported through the proxy.

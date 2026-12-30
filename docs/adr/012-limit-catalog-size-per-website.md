@@ -7,7 +7,7 @@ date: 2026-12-29
 
 ## Context and Problem Statement
 
-The Website ID is public, so anyone can send events with new property keys and new event names. A limit of 200 paths per event name did not bound the catalog, because the number of event names was unlimited.
+The Website ID is public, so anyone can send events with new property keys and new event names. A limit on paths per event name did not bound the catalog, because the number of event names was unlimited.
 
 How should catalog growth be limited?
 
@@ -24,11 +24,11 @@ How should catalog growth be limited?
 
 ## Decision Outcome
 
-Chosen option: "paths per event name, and event names per website", with 200 paths and 100 event names. Events over either limit are still stored and counted, but properties that did not fit are not cataloged. An event name takes a slot only when it has at least one cataloged property.
+Chosen option: "paths per event name, and event names per website". Events over either limit are still stored and counted, but properties that did not fit are not cataloged. An event name takes a slot only when it has at least one cataloged property.
 
 ## Consequences
 
-- Good, because a website can have at most 20,000 cataloged paths.
+- Good, because the catalog for each website has a fixed upper bound.
 - Good, because no events are lost when a limit is reached.
 - Good, because event names already in the catalog can still add paths.
 - Bad, because slots are never freed, so junk names or keys can block real ones.

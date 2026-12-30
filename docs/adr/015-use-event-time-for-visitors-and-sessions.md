@@ -29,5 +29,5 @@ Chosen option: "event timestamp", because events are already dated this way. A s
 
 - Good, because visitor, session and page view reports use the same clock.
 - Good, because the order in which batches arrive does not change the result.
-- Bad, because the times depend on the visitor's device clock. Accepted timestamps are limited to 48 hours in the past and 5 minutes in the future.
+- Bad, because the times depend on the visitor's device clock. Only timestamps within an accepted range are allowed.
 - Bad, because a late event can change figures for an earlier day.

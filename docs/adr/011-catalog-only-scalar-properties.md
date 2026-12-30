@@ -24,7 +24,7 @@ Which properties should the catalog record?
 
 ## Decision Outcome
 
-Chosen option: "scalar values only", because nothing can query an object or an array. Nested objects are still traversed, so `{ "user": { "plan": "free" } }` records `["user", "plan"]` but not `["user"]`. Arrays are skipped entirely. Traversal stays within the existing depth, key count and key length limits.
+Chosen option: "scalar values only", because nothing can query an object or an array. Nested objects are still traversed, so `{ "user": { "plan": "free" } }` records `["user", "plan"]` but not `["user"]`. Arrays are skipped entirely. Traversal stays within the discovery limits.
 
 ## Consequences
 
@@ -32,4 +32,4 @@ Chosen option: "scalar values only", because nothing can query an object or an a
 - Good, because objects and arrays no longer use catalog slots.
 - Good, because events are stored unchanged.
 - Bad, because the catalog no longer describes the full shape of an event.
-- Bad, because supporting array queries later will need discovery to change, and existing events will not be cataloged automatically.
+- Bad, because arrays cannot be used as dimensions.
