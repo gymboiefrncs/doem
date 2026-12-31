@@ -1,9 +1,16 @@
 import type { TrackEventInput } from "@doem/shared";
 import type { PoolClient } from "pg";
-import { DiscoveredPath, PathType } from "./event.helper.js";
+import { CatalogedEventName, DiscoveredPath, PathType } from "./event.helper.js";
 
-export type VisitorRow = Pick<TrackEventInput, "websiteId" | "visitorId">;
-export type SessionRow = Pick<TrackEventInput, "websiteId" | "sessionId" | "visitorId">;
+/** The earliest and latest event times in a batch. */
+interface ActivityRange {
+  firstAt: number;
+  lastAt: number;
+}
+
+export type VisitorRow = Pick<TrackEventInput, "websiteId" | "visitorId"> & ActivityRange;
+export type SessionRow = Pick<TrackEventInput, "websiteId" | "sessionId" | "visitorId"> &
+  ActivityRange;
 interface PropertyPathRow {
   website_id: string;
   event_name: string;
@@ -33,15 +40,22 @@ export const eventRepository = () => {
 
       await client.query(
         `
-          INSERT INTO visitors (website_id, visitor_id)
-          SELECT website_id, visitor_id
-          FROM UNNEST($1::uuid[], $2::uuid[])
-            AS t(website_id, visitor_id)
+          INSERT INTO visitors (website_id, visitor_id, first_seen_at, last_seen_at)
+          SELECT website_id, visitor_id, first_at, last_at
+          FROM UNNEST($1::uuid[], $2::uuid[], $3::timestamptz[], $4::timestamptz[])
+            AS t(website_id, visitor_id, first_at, last_at)
           ORDER BY website_id, visitor_id
           ON CONFLICT (website_id, visitor_id)
-          DO UPDATE SET last_seen_at = CURRENT_TIMESTAMP
+          DO UPDATE SET
+            first_seen_at = LEAST(visitors.first_seen_at, EXCLUDED.first_seen_at),
+            last_seen_at = GREATEST(visitors.last_seen_at, EXCLUDED.last_seen_at)
         `,
-        [rows.map((row) => row.websiteId), rows.map((row) => row.visitorId)]
+        [
+          rows.map((row) => row.websiteId),
+          rows.map((row) => row.visitorId),
+          rows.map((row) => new Date(row.firstAt).toISOString()),
+          rows.map((row) => new Date(row.lastAt).toISOString())
+        ]
       );
     },
 
@@ -53,23 +67,29 @@ export const eventRepository = () => {
         session_id: string;
       }>(
         `
-          INSERT INTO sessions (website_id, session_id, visitor_id)
-          SELECT website_id, session_id, visitor_id
+          INSERT INTO sessions (website_id, session_id, visitor_id, started_at, last_activity_at)
+          SELECT website_id, session_id, visitor_id, first_at, last_at
           FROM UNNEST(
             $1::uuid[],
             $2::uuid[],
-            $3::uuid[]
-          ) AS t(website_id, session_id, visitor_id)
+            $3::uuid[],
+            $4::timestamptz[],
+            $5::timestamptz[]
+          ) AS t(website_id, session_id, visitor_id, first_at, last_at)
           ORDER BY website_id, session_id
           ON CONFLICT (website_id, session_id)
-          DO UPDATE SET last_activity_at = CURRENT_TIMESTAMP
+          DO UPDATE SET
+            started_at = LEAST(sessions.started_at, EXCLUDED.started_at),
+            last_activity_at = GREATEST(sessions.last_activity_at, EXCLUDED.last_activity_at)
           WHERE sessions.visitor_id = EXCLUDED.visitor_id
           RETURNING website_id, session_id
         `,
         [
           rows.map((row) => row.websiteId),
           rows.map((row) => row.sessionId),
-          rows.map((row) => row.visitorId)
+          rows.map((row) => row.visitorId),
+          rows.map((row) => new Date(row.firstAt).toISOString()),
+          rows.map((row) => new Date(row.lastAt).toISOString())
         ]
       );
 
@@ -145,6 +165,24 @@ export const eventRepository = () => {
       return new Set(insertedEvents.map((row) => eventKey(row.website_id, row.event_id)));
     },
 
+    /**
+     * Makes catalog updates for the same website wait for each other until commit, so that the
+     * limits hold. NO KEY UPDATE does not block the foreign key checks of ingestion.
+     * Ordering by id keeps batches that share websites from deadlocking.
+     */
+    async lockWebsites(client: PoolClient, websiteIds: string[]): Promise<void> {
+      await client.query(
+        `
+          SELECT id
+          FROM websites
+          WHERE id = ANY($1::uuid[])
+          ORDER BY id
+          FOR NO KEY UPDATE
+        `,
+        [websiteIds]
+      );
+    },
+
     async findPropertyPaths(
       client: PoolClient,
       discoveredPaths: DiscoveredPath[]
@@ -178,6 +216,24 @@ export const eventRepository = () => {
         path: row.path,
         dataType: row.data_type
       }));
+    },
+
+    async findCatalogedEventNames(
+      client: PoolClient,
+      websiteIds: string[]
+    ): Promise<CatalogedEventName[]> {
+      if (websiteIds.length === 0) return [];
+
+      const { rows } = await client.query<Pick<PropertyPathRow, "website_id" | "event_name">>(
+        `
+          SELECT DISTINCT website_id, event_name
+          FROM property_paths
+          WHERE website_id = ANY($1::uuid[])
+        `,
+        [websiteIds]
+      );
+
+      return rows.map((row) => ({ websiteId: row.website_id, eventName: row.event_name }));
     },
 
     async insertPropertyPaths(client: PoolClient, paths: DiscoveredPath[]): Promise<void> {

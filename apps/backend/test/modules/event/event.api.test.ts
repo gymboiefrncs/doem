@@ -297,4 +297,100 @@ describe(`POST ${ENDPOINT}`, () => {
       expect(response.statusCode).toBe(400);
     });
   });
+
+  describe("text the database cannot store", () => {
+    it.each([
+      ["a null character in a property value", { properties: { a: "bad\u0000" } }],
+      ["a null character in a property key", { properties: { "bad\u0000": 1 } }],
+      ["a null character deep in a property", { properties: { a: [{ b: "\u0000" }] } }],
+      ["a null character in the title", { title: "bad\u0000" }],
+      ["half of a surrogate pair", { properties: { a: "\ud800" } }]
+    ])("rejects only the event with %s", async (_, overrides) => {
+      const good = ev({ properties: { emoji: "\ud83d\ude00" } });
+
+      const response = await trackBatch([good, ev(overrides)]);
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toMatchObject({
+        accepted: 1,
+        rejected: 1,
+        result: [{ status: "accepted" }, { status: "rejected", code: "INVALID_EVENT" }]
+      });
+      expect(await countEvents()).toBe(1);
+    });
+
+    it("accepts properties 8 levels deep and rejects 9", async () => {
+      // `properties` is the first level, and each array adds one
+      const levels = (total: number) => {
+        let value: unknown = "leaf";
+        for (let level = 1; level < total; level++) value = [value];
+        return { a: value };
+      };
+
+      const response = await trackBatch([
+        ev({ properties: levels(8) }),
+        ev({ properties: levels(9) })
+      ]);
+
+      expect(response.json()).toMatchObject({
+        result: [{ status: "accepted" }, { status: "rejected", code: "INVALID_EVENT" }]
+      });
+    });
+
+    it("rejects only the event whose properties are nested too deeply", async () => {
+      // written as text, because serializing it here would overflow the test's own stack
+      const nested = "[".repeat(20000) + "]".repeat(20000);
+      const deep = JSON.stringify(ev({ properties: { a: 0 } })).replace('"a":0', `"a":${nested}`);
+
+      const response = await app.inject({
+        method: "POST",
+        url: ENDPOINT,
+        payload: `{"events":[${JSON.stringify(ev())},${deep}]}`,
+        headers: { "content-type": "application/json" }
+      });
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toMatchObject({ accepted: 1, rejected: 1 });
+      expect(await countEvents()).toBe(1);
+    });
+  });
+
+  describe("client errors", () => {
+    it("returns 413 for a body over the size limit", async () => {
+      const response = await trackBatch([ev({ properties: { a: "x".repeat(70000) } })]);
+
+      expect(response.statusCode).toBe(413);
+      expect(response.json()).toMatchObject({ status: 413, title: "Payload Too Large" });
+    });
+
+    it("returns 415 for an unsupported content type", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: ENDPOINT,
+        payload: "x",
+        headers: { "content-type": "application/xml" }
+      });
+
+      expect(response.statusCode).toBe(415);
+      expect(response.json()).toMatchObject({ status: 415, title: "Unsupported Media Type" });
+    });
+  });
+
+  describe("upper case ids", () => {
+    it("accepts them, and answers with the eventId as it was sent", async () => {
+      const event = ev();
+      const upper = {
+        ...event,
+        eventId: event.eventId.toUpperCase(),
+        websiteId: event.websiteId.toUpperCase(),
+        visitorId: event.visitorId.toUpperCase(),
+        sessionId: event.sessionId.toUpperCase()
+      };
+
+      const response = await trackBatch([upper]);
+
+      expect(response.json().result).toEqual([{ eventId: upper.eventId, status: "accepted" }]);
+      expect(await countEvents()).toBe(1);
+    });
+  });
 });

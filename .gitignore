@@ -3,3 +3,4 @@ dist
 .env
 scripts
 docs/development-notes.md
+*.tsbuildinfo

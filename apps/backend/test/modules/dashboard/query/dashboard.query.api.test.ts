@@ -103,7 +103,6 @@ describe("POST dashboard query", () => {
   it.each([
     ["an unknown metric", { metric: "COUNT(*)" }],
     ["a property that is not cataloged", { dimensions: [PLAN] }],
-    ["array items", { dimensions: [{ path: ["tags", "[]"], dataType: "string" }] }],
     ["no date range", { from: undefined }]
   ])("returns 400 for %s", async (_, body) => {
     expect((await query(body)).statusCode).toBe(400);

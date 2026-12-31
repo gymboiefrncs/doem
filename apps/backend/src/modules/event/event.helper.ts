@@ -12,6 +12,30 @@ export type Rejections = Map<number, RejectionCode>;
 type IndexedEvents = { event: TrackEventInput; index: number };
 type ValidEventSessions = { validEvents: IndexedEvents[]; sessions: Map<string, SessionRow> };
 
+// Postgres cannot store a null character or an unpaired surrogate
+const UNSTORABLE_TEXT = /\u0000|\p{Surrogate}/u;
+// `properties` is level 1. Real analytics data rarely needs more than a few levels.
+const MAX_NESTING = 8;
+
+const isStorable = (event: TrackEventInput): boolean => {
+  // walked with a stack, so deep nesting cannot overflow the call stack
+  const pending: [value: unknown, depth: number][] = [[event, 0]];
+
+  while (pending.length > 0) {
+    const [value, depth] = pending.pop()!;
+
+    if (typeof value === "string" && UNSTORABLE_TEXT.test(value)) return false;
+    if (typeof value !== "object" || value === null) continue;
+    if (depth > MAX_NESTING) return false;
+
+    for (const [key, child] of Object.entries(value)) {
+      pending.push([key, depth + 1], [child, depth + 1]);
+    }
+  }
+
+  return true;
+};
+
 /**
  * Validates each event on its own, so one malformed event does not fail the batch.
  * Indexes refer to positions in the original request.
@@ -24,7 +48,7 @@ export const filterByValidation = (
 
   rawEvents.forEach((raw, index) => {
     const parsed = trackEventSchema.safeParse(raw);
-    if (parsed.success) {
+    if (parsed.success && isStorable(parsed.data)) {
       valid.push({ event: parsed.data, index });
     } else {
       rejections.set(index, "INVALID_EVENT");
@@ -45,6 +69,11 @@ export const filterByWebsite = (
     return false;
   });
 
+const widenRange = (range: { firstAt: number; lastAt: number } | undefined, time: number) => ({
+  firstAt: Math.min(range?.firstAt ?? time, time),
+  lastAt: Math.max(range?.lastAt ?? time, time)
+});
+
 export const filterBySessionOwnership = (
   items: IndexedEvents[],
   rejections: Rejections
@@ -62,13 +91,12 @@ export const filterBySessionOwnership = (
       continue;
     }
 
-    if (!existingSession) {
-      sessions.set(key, {
-        websiteId: event.websiteId,
-        visitorId: event.visitorId,
-        sessionId: event.sessionId
-      });
-    }
+    sessions.set(key, {
+      websiteId: event.websiteId,
+      visitorId: event.visitorId,
+      sessionId: event.sessionId,
+      ...widenRange(existingSession, event.timestamp)
+    });
 
     validEvents.push(item);
   }
@@ -83,7 +111,8 @@ export const collectVisitors = (items: IndexedEvents[]): Map<string, VisitorRow>
 
     visitors.set(key, {
       websiteId: event.websiteId,
-      visitorId: event.visitorId
+      visitorId: event.visitorId,
+      ...widenRange(visitors.get(key), event.timestamp)
     });
   }
   return visitors;
@@ -100,6 +129,16 @@ export const filterByValidatedSessions = (
     rejections.set(index, "SESSION_VISITOR_MISMATCH");
     return false;
   });
+
+/** The events that were actually stored: duplicates are left out, keeping the first copy. */
+export const filterInsertedEvents = (
+  items: IndexedEvents[],
+  insertedKeys: Set<string>
+): IndexedEvents[] => {
+  const remaining = new Set(insertedKeys);
+
+  return items.filter(({ event }) => remaining.delete(eventKey(event.websiteId, event.eventId)));
+};
 
 export const buildResponse = (
   events: TrackEventEnvelopeInput["events"],
@@ -120,7 +159,7 @@ export const buildResponse = (
     result
   };
 };
-export type PathType = "string" | "number" | "boolean" | "object" | "array";
+export type PathType = "string" | "number" | "boolean";
 
 export interface DiscoveredPath {
   websiteId: string;
@@ -156,16 +195,6 @@ function getPrimitiveType(value: unknown): "string" | "number" | "boolean" | nul
   if (typeof value === "number" && Number.isFinite(value)) return "number";
 
   return null;
-}
-
-function getHomogeneousPrimitiveArrayType(arr: unknown[]): "string" | "number" | "boolean" | null {
-  if (arr.length === 0) return null;
-
-  const firstType = getPrimitiveType(arr[0]);
-
-  if (!firstType) return null;
-
-  return arr.every((item) => getPrimitiveType(item) === firstType) ? firstType : null;
 }
 
 export function collectPropertyPaths(
@@ -219,19 +248,9 @@ export function collectPropertyPaths(
           continue;
         }
 
-        if (Array.isArray(value)) {
-          const elementType = getHomogeneousPrimitiveArrayType(value);
-
-          if (elementType) {
-            addUnique(event.websiteId, event.eventName, path, "array");
-            addUnique(event.websiteId, event.eventName, [...path, "[]"], elementType);
-          }
-
-          continue;
-        }
-
+        // arrays are not plain objects, so they are left out of the catalog
         if (isPlainObject(value)) {
-          addUnique(event.websiteId, event.eventName, path, "object");
+          // parent objects cannot be queried, so only their children are cataloged
           walk(value, path, depth + 1);
         }
       }
@@ -246,11 +265,16 @@ export function collectPropertyPaths(
 interface ExistingPropertyPath extends DiscoveredPath {}
 
 const MAX_PATHS_PER_EVENT = 200;
+const MAX_EVENT_NAMES_PER_WEBSITE = 100;
+
+export type CatalogedEventName = Pick<DiscoveredPath, "websiteId" | "eventName">;
 
 export function filterNewPropertyPaths(
   discoveredPaths: DiscoveredPath[],
   existingPaths: ExistingPropertyPath[],
-  maxPaths = MAX_PATHS_PER_EVENT
+  catalogedEventNames: CatalogedEventName[] = [],
+  maxPaths = MAX_PATHS_PER_EVENT,
+  maxEventNames = MAX_EVENT_NAMES_PER_WEBSITE
 ): DiscoveredPath[] {
   const existingPathSets = new Map<string, Set<string>>();
   const existingEntrySets = new Map<string, Set<string>>();
@@ -265,6 +289,19 @@ export function filterNewPropertyPaths(
 
   function getEntryKey(path: string[], dataType: PathType) {
     return JSON.stringify([path, dataType]);
+  }
+
+  // Event names that already have a place in each website's catalog.
+  const eventNameSets = new Map<string, Set<string>>();
+
+  function getEventNames(websiteId: string) {
+    const names = eventNameSets.get(websiteId) ?? new Set<string>();
+    eventNameSets.set(websiteId, names);
+    return names;
+  }
+
+  for (const { websiteId, eventName } of catalogedEventNames) {
+    getEventNames(websiteId).add(eventName);
   }
 
   // Build sets from existing catalog entries.
@@ -299,6 +336,10 @@ export function filterNewPropertyPaths(
     // Already have this exact path and type.
     if (entries.has(entryKey)) continue;
 
+    // A new event name consumes one of the website's slots.
+    const eventNames = getEventNames(entry.websiteId);
+    if (!eventNames.has(entry.eventName) && eventNames.size >= maxEventNames) continue;
+
     // A new path consumes one catalog slot.
     if (!paths.has(pathKey)) {
       if (paths.size >= maxPaths) continue;
@@ -309,6 +350,7 @@ export function filterNewPropertyPaths(
     }
 
     entries.add(entryKey);
+    eventNames.add(entry.eventName);
     result.push(entry);
   }
 

@@ -6,17 +6,7 @@ export const METRIC_IDS = ["event_count"] as const;
 export const metricIdSchema = z.enum(METRIC_IDS);
 
 export const dimensionSchema = z.object({
-  // `[]` marks the items of an array in the property catalog, which cannot be selected yet
-  path: z
-    .array(
-      z
-        .string()
-        .min(1)
-        .max(64)
-        .refine((key) => key !== "[]", "Array items cannot be selected")
-    )
-    .min(1)
-    .max(5),
+  path: z.array(z.string().min(1).max(64)).min(1).max(5),
   dataType: z.enum(["string", "number", "boolean"])
 });
 

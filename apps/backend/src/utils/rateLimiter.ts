@@ -59,7 +59,8 @@ export const limitBySite = createRateLimiter({
   duration: 60,
   key: (request) => {
     const id = (request.body as { events?: { websiteId?: unknown }[] })?.events?.[0]?.websiteId;
-    return typeof id === "string" ? `${request.ip}:${id}` : null;
+    // lower cased, so that changing the case does not give a new allowance
+    return typeof id === "string" ? `${request.ip}:${id.toLowerCase()}` : null;
   }
 });
 
@@ -67,4 +68,17 @@ export const limitDashboardAccess = createRateLimiter({
   keyPrefix: "dashboard-access",
   points: 15,
   duration: 15 * 60
+});
+
+// shared by all dashboard GET routes
+export const limitDashboardReads = createRateLimiter({
+  keyPrefix: "dashboard-read",
+  points: 120,
+  duration: 60
+});
+
+export const limitDashboardQuery = createRateLimiter({
+  keyPrefix: "dashboard-query",
+  points: 30,
+  duration: 60
 });

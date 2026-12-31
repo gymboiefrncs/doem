@@ -3,7 +3,7 @@ import type { TestApp } from "./app.js";
 
 /*
  * Rows are inserted directly because the dashboard reads filter on `sessions.started_at` and
- * `visitors.first_seen_at`, which ingestion sets to server time and tests cannot control.
+ * `visitors.first_seen_at`, which tests need to set freely, beyond the range that ingestion accepts.
  */
 
 export const seedVisitor = async (

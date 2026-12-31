@@ -18,7 +18,7 @@ export const eventRoutes: FastifyPluginAsync = async (fastify) => {
   };
 
   const repository = eventRepository();
-  const service = eventService(pgTxManager, repository);
+  const service = eventService(pgTxManager, repository, fastify.log);
   const controller = eventController(service);
 
   fastify.post<{ Body: TrackEventEnvelopeInput }>(

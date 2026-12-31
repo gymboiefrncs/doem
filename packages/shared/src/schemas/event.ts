@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { rejectionCodeList } from "../rejection.js";
 
+// lower case, as the database returns them, so that ids can be compared as text
+const idSchema = z.uuid().toLowerCase();
+
 export const trackEventSchema = z.object({
-  eventId: z.uuid(),
-  websiteId: z.uuid(),
-  visitorId: z.uuid(),
-  sessionId: z.uuid(),
+  eventId: idSchema,
+  websiteId: idSchema,
+  visitorId: idSchema,
+  sessionId: idSchema,
   eventName: z
     .string()
     .trim()

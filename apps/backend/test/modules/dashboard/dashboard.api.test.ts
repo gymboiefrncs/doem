@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, createWebsite, resetDB, TestApp } from "../../setup/app";
+import { buildTestApp, createWebsite, resetDB, TestApp } from "../../setup/app.js";
 import { randomBytes } from "node:crypto";
 
 const ACCESS_ENDPOINT = "/api/v1/dashboard/access";
 
 let app: TestApp;
 let dashboardToken: string;
+
+type ResponseCookie = { name: string; value: string; maxAge?: number };
 
 describe(`POST ${ACCESS_ENDPOINT}`, () => {
   beforeAll(async () => {
@@ -116,7 +118,9 @@ describe(`DELETE ${ACCESS_ENDPOINT}`, () => {
 
     expect(response.statusCode).toBe(204);
 
-    const cookie = response.cookies.find((cookie) => cookie.name === "dashboard_token");
+    const cookie = response.cookies.find(
+      (cookie: ResponseCookie) => cookie.name === "dashboard_token"
+    );
 
     expect(cookie).toBeDefined();
     expect(cookie!.value).toBe("");
@@ -134,7 +138,9 @@ describe(`DELETE ${ACCESS_ENDPOINT}`, () => {
 
     const setCookie = response.headers["set-cookie"];
 
-    const cookie = response.cookies.find((cookie) => cookie.name === "dashboard_token");
+    const cookie = response.cookies.find(
+      (cookie: ResponseCookie) => cookie.name === "dashboard_token"
+    );
 
     expect(cookie).toBeDefined();
     expect(cookie!.value).toBe("");

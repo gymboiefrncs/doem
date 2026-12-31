@@ -225,18 +225,42 @@ describe("eventService.trackBatch (service + real database)", () => {
         [websiteId, input.eventName]
       );
 
-      expect(paths).toHaveLength(6);
+      expect(paths).toHaveLength(3);
 
       expect(paths).toEqual(
         expect.arrayContaining([
           { path: ["productId"], data_type: "string" },
           { path: ["price"], data_type: "number" },
-          { path: ["user"], data_type: "object" },
-          { path: ["user", "id"], data_type: "string" },
-          { path: ["tags"], data_type: "array" },
-          { path: ["tags", "[]"], data_type: "string" }
+          { path: ["user", "id"], data_type: "string" }
         ])
       );
+    });
+
+    it("stores an event over the event name limit without cataloging its properties", async () => {
+      await app.pg.query(
+        `
+          INSERT INTO property_paths (website_id, event_name, path, data_type)
+          SELECT $1, 'event_' || n, '{plan}', 'string'
+          FROM generate_series(1, 100) AS n
+        `,
+        [websiteId]
+      );
+      const over = ev({ eventName: "one_too_many", properties: { plan: "free" } });
+      const known = ev({ eventName: "event_1", properties: { price: 10 } });
+
+      const result = await batch([over, known]);
+
+      expect(result).toMatchObject({ accepted: 2, rejected: 0 });
+      expect(await count("events")).toBe(2);
+
+      const added = await rowsOf(
+        `
+          SELECT event_name, path
+          FROM property_paths
+          WHERE website_id = $1 AND (event_name = 'one_too_many' OR path = '{price}')
+        `
+      );
+      expect(added).toEqual([{ event_name: "event_1", path: ["price"] }]);
     });
   });
 
@@ -474,6 +498,149 @@ describe("eventService.trackBatch (service + real database)", () => {
       expect(await rowsOf("SELECT event_id FROM events WHERE website_id = $1")).toEqual([
         { event_id: earlier.eventId }
       ]);
+    });
+  });
+
+  describe("property catalog", () => {
+    const catalog = () =>
+      rowsOf("SELECT event_name, path FROM property_paths WHERE website_id = $1 ORDER BY path");
+
+    it("ignores the properties of an event that was already stored", async () => {
+      const first = ev({ eventName: "signup", properties: { plan: "free" } });
+      await batch([first]);
+
+      const result = await batch([{ ...first, eventName: "other", properties: { extra: 1 } }]);
+
+      expect(result).toMatchObject({ accepted: 1, rejected: 0 });
+      expect(await catalog()).toEqual([{ event_name: "signup", path: ["plan"] }]);
+    });
+
+    it("catalogs only the first copy of an eventId repeated within a batch", async () => {
+      const first = ev({ properties: { one: 1 } });
+
+      await batch([first, { ...first, properties: { two: 2 } }]);
+
+      expect(await catalog()).toEqual([{ event_name: "page_view", path: ["one"] }]);
+    });
+
+    it("catalogs an event whose eventId was sent in upper case", async () => {
+      const input = ev({ eventId: randomUUID().toUpperCase(), properties: { plan: "free" } });
+
+      await batch([input]);
+
+      expect(await catalog()).toEqual([{ event_name: "page_view", path: ["plan"] }]);
+    });
+
+    it("keeps the events when the catalog cannot be updated", async () => {
+      const repository = eventRepository();
+      repository.insertPropertyPaths = async (client) => {
+        await client.query("SELECT 1/0");
+      };
+      const errors: string[] = [];
+      const failing = eventService(txManager, repository, {
+        error: (_details, message) => errors.push(message)
+      });
+
+      const result = await failing.trackBatch({ events: [ev()] });
+
+      expect(result).toMatchObject({ accepted: 1, rejected: 0 });
+      expect(await count("events")).toBe(1);
+      expect(await catalog()).toEqual([]);
+      expect(errors).toEqual(["Failed to update the property catalog"]);
+    });
+
+    // holds each transaction open after it reads the catalog, so that concurrent reads overlap
+    const sendTogether = async (...events: ReturnType<typeof ev>[]) => {
+      const repository = eventRepository();
+      const read = repository.findCatalogedEventNames;
+      repository.findCatalogedEventNames = async (client, websiteIds) => {
+        const names = await read(client, websiteIds);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return names;
+      };
+      const slow = eventService(txManager, repository);
+      await Promise.all(events.map((event) => slow.trackBatch({ events: [event] })));
+    };
+
+    const fill = (names: string, paths: string, total: number) =>
+      app.pg.query(
+        `
+          INSERT INTO property_paths (website_id, event_name, path, data_type)
+          SELECT $1, ${names}, ARRAY[${paths}], 'string'
+          FROM generate_series(1, ${total}) AS n
+        `,
+        [websiteId]
+      );
+
+    it("does not let concurrent batches pass the path limit", async () => {
+      await fill("'signup'", "'key_' || n", 199);
+
+      await sendTogether(
+        ev({ eventName: "signup", properties: { a: 1 } }),
+        ev({ eventName: "signup", properties: { b: 1 } })
+      );
+
+      expect(await catalog()).toHaveLength(200);
+    });
+
+    it("does not let concurrent batches pass the event name limit", async () => {
+      await fill("'event_' || n", "'plan'", 99);
+
+      await sendTogether(ev({ eventName: "first" }), ev({ eventName: "second" }));
+
+      expect(await catalog()).toHaveLength(100);
+    });
+  });
+
+  describe("event times", () => {
+    const hoursAgo = (hours: number) => Date.now() - hours * 60 * 60 * 1000;
+
+    const times = async () => {
+      const [row] = await rowsOf(
+        `
+          SELECT v.first_seen_at, v.last_seen_at, s.started_at, s.last_activity_at
+          FROM visitors v
+          JOIN sessions s USING (website_id, visitor_id)
+          WHERE v.website_id = $1
+        `
+      );
+
+      return {
+        first: [row.first_seen_at.getTime(), row.started_at.getTime()],
+        last: [row.last_seen_at.getTime(), row.last_activity_at.getTime()]
+      };
+    };
+
+    it("dates a late visitor and session by the events, not by when they arrived", async () => {
+      const early = ev({ timestamp: hoursAgo(40) });
+      const later = ev({
+        visitorId: early.visitorId,
+        sessionId: early.sessionId,
+        timestamp: hoursAgo(39)
+      });
+
+      await batch([later, early]);
+
+      expect(await times()).toEqual({
+        first: [early.timestamp, early.timestamp],
+        last: [later.timestamp, later.timestamp]
+      });
+    });
+
+    it("widens the range when batches arrive out of order", async () => {
+      const middle = ev({ timestamp: hoursAgo(20) });
+      const same = { visitorId: middle.visitorId, sessionId: middle.sessionId };
+      const newest = ev({ ...same, timestamp: hoursAgo(1) });
+      const oldest = ev({ ...same, timestamp: hoursAgo(30) });
+
+      await batch([middle]);
+      await batch([newest]);
+      await batch([oldest]);
+
+      expect(await times()).toEqual({
+        first: [oldest.timestamp, oldest.timestamp],
+        last: [newest.timestamp, newest.timestamp]
+      });
     });
   });
 });

@@ -10,7 +10,7 @@ import { buildTrackEventInput } from "../../setup/factories.js";
 const indexed = (...events: TrackEventInput[]) => events.map((event, index) => ({ event, index }));
 
 describe("collectPropertyPaths", () => {
-  it("discovers nested properties and homogeneous primitive arrays", () => {
+  it("discovers nested properties and leaves out arrays", () => {
     const event = buildTrackEventInput({
       eventName: "product_viewed",
       properties: {
@@ -33,12 +33,6 @@ describe("collectPropertyPaths", () => {
       {
         websiteId: event.websiteId,
         eventName: "product_viewed",
-        path: ["user"],
-        dataType: "object"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
         path: ["user", "id"],
         dataType: "string"
       },
@@ -47,30 +41,6 @@ describe("collectPropertyPaths", () => {
         eventName: "product_viewed",
         path: ["user", "active"],
         dataType: "boolean"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["tags"],
-        dataType: "array"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["tags", "[]"],
-        dataType: "string"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["scores"],
-        dataType: "array"
-      },
-      {
-        websiteId: event.websiteId,
-        eventName: "product_viewed",
-        path: ["scores", "[]"],
-        dataType: "number"
       }
     ]);
   });
@@ -157,5 +127,42 @@ describe("filterNewPropertyPaths", () => {
     const result = filterNewPropertyPaths([discovered], [existing]);
 
     expect(result).toEqual([discovered]);
+  });
+
+  describe("event name limit", () => {
+    const cataloged = Array.from({ length: 100 }, (_, index) => ({
+      websiteId: "website-1",
+      eventName: `event_${index}`
+    }));
+
+    it("skips a new event name once a website has 100", () => {
+      const discovered = makePath("website-1", "one_too_many", ["plan"], "string");
+
+      expect(filterNewPropertyPaths([discovered], [], cataloged)).toEqual([]);
+    });
+
+    it("still adds paths to an event name that is already cataloged", () => {
+      const discovered = makePath("website-1", "event_0", ["plan"], "string");
+
+      expect(filterNewPropertyPaths([discovered], [], cataloged)).toEqual([discovered]);
+    });
+
+    it("counts new event names within one batch", () => {
+      const last = [
+        makePath("website-1", "hundredth", ["plan"], "string"),
+        makePath("website-1", "hundredth", ["price"], "number")
+      ];
+      const over = makePath("website-1", "one_too_many", ["plan"], "string");
+
+      const result = filterNewPropertyPaths([...last, over], [], cataloged.slice(1));
+
+      expect(result).toEqual(last);
+    });
+
+    it("counts each website separately", () => {
+      const discovered = makePath("website-2", "signup", ["plan"], "string");
+
+      expect(filterNewPropertyPaths([discovered], [], cataloged)).toEqual([discovered]);
+    });
   });
 });
