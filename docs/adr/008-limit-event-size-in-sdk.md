@@ -22,7 +22,7 @@ How should the SDK handle large events?
 
 ## Decision Outcome
 
-Chosen option: "limit the size of each event", to avoid excessive amounts of data being sent. The SDK drops an event that exceeds the limit, logs an error and does not store it.
+Chosen option: limit the size of each event, to avoid excessive amounts of data being sent. The SDK drops an event that exceeds the limit, logs an error and does not store it.
 
 ## Consequences
 

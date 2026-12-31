@@ -7,7 +7,7 @@ date: 2026-12-29
 
 ## Context and Problem Statement
 
-Event properties can contain scalars, nested objects and arrays. Dashboard queries can only group by `string`, `number` and `boolean` values. Objects and arrays in the catalog could never be queried, but each one used a slot in the limited catalog.
+Event properties can contain scalars, nested objects and arrays. Dashboard queries currently group only by string, number and boolean values, so cataloged objects and arrays could not be used, yet each one took a slot in the limited catalog.
 
 Which properties should the catalog record?
 
@@ -24,7 +24,7 @@ Which properties should the catalog record?
 
 ## Decision Outcome
 
-Chosen option: "scalar values only", because nothing can query an object or an array. Nested objects are still traversed, so `{ "user": { "plan": "free" } }` records `["user", "plan"]` but not `["user"]`. Arrays are skipped entirely. Traversal stays within the discovery limits.
+Chosen option: "scalar values only", because queries do not currently support objectsor arrays
 
 ## Consequences
 

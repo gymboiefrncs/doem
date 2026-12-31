@@ -23,7 +23,7 @@ How should the backend make property paths available to the dashboard?
 
 ## Decision Outcome
 
-Chosen option: "a catalog table", because each stored event is traversed only once, at ingestion, and the dashboard reads the result from the `property_paths` table without touching event data.
+Chosen option: a `catalog table`, because each stored event is traversed only once, at ingestion, and the dashboard reads the result from the `property_paths` table without touching event data.
 
 ## Consequences
 
@@ -32,5 +32,3 @@ Chosen option: "a catalog table", because each stored event is traversed only on
 - Good, because a query's dimensions can be validated against the catalog.
 - Bad, because event ingestion needs additional database operations to keep the catalog up to date.
 - Bad, because the catalog uses additional storage.
-- Bad, because updating the catalog can fail after events are stored, leaving properties missing until a later event records them ([014](./014-update-catalog-in-separate-transaction.md)).
-- Bad, because catalog growth needs explicit limits ([012](./012-limit-catalog-size-per-website.md)).

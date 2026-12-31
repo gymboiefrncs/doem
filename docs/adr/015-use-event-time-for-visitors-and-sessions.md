@@ -23,7 +23,7 @@ Which time should visitors and sessions use?
 
 ## Decision Outcome
 
-Chosen option: "event timestamp", because events are already dated this way. A session starts at its earliest event and its last activity is its latest one. Visitor first and last seen times follow the same rule. Each new batch can only widen these ranges.
+Chosen option: `event timestamp`, because events are already dated this way. A session starts at its earliest event and its last activity is its latest one. Visitor first and last seen times follow the same rule. Each new batch can only widen these ranges.
 
 ## Consequences
 
