@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../../setup/app.js";
 import { seedEvent, seedSession } from "../../../setup/seed.js";
+import { at, daysAgo } from "../../../setup/dates.js";
 
 const PLAN = { path: ["plan"], dataType: "string" };
 const PRICE = { path: ["price"], dataType: "number" };
@@ -10,7 +11,7 @@ let websiteId: string;
 let token: string;
 let sessionId: string;
 
-const signup = (properties: object, occurredAt = "2026-03-02T10:00:00Z") =>
+const signup = (properties: object, occurredAt = at(1, "10:00:00")) =>
   seedEvent(app, websiteId, sessionId, { eventName: "signup", occurredAt, properties });
 
 const catalog = async (path: string[], dataType: string) => {
@@ -29,8 +30,8 @@ const query = (body: object = {}, cookie: string | null = token) =>
     payload: {
       eventName: "signup",
       metric: "event_count",
-      from: "2026-03-01T00:00:00Z",
-      to: "2026-03-08T00:00:00Z",
+      from: at(0),
+      to: at(7),
       ...body
     }
   });
@@ -50,9 +51,16 @@ beforeEach(async () => {
 afterAll(() => app.close());
 
 describe("POST dashboard query", () => {
+  it.each([
+    ["from is more than a year ago", { from: daysAgo(367) }],
+    ["from is later than to", { from: at(8) }]
+  ])("returns 400 when %s", async (_, range) => {
+    expect((await query(range)).statusCode).toBe(400);
+  });
+
   it("counts one event of the token's website inside the range", async () => {
     await signup({});
-    await signup({}, "2026-03-08T00:00:00Z");
+    await signup({}, at(7));
     await seedEvent(app, websiteId, sessionId);
     const other = await createWebsite(app);
 

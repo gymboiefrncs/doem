@@ -2,11 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { dashboardRepository } from "../../../src/modules/dashboard/dashboard.repository.js";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
 import { seedEvent, seedSession } from "../../setup/seed.js";
+import { at } from "../../setup/dates.js";
 
 // The referrer report has no route yet, so it is tested through the repository.
 describe("top referrers (repository + real database)", () => {
-  const FROM = "2026-03-01T00:00:00Z";
-  const TO = "2026-03-08T00:00:00Z";
+  const FROM = at(0);
+  const TO = at(7);
 
   let app: TestApp;
   let websiteId: string;

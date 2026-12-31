@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { at } from "../../setup/dates.js";
 
 const BASE = "/api/v1/dashboard/websites";
 const READS = [
@@ -11,7 +12,7 @@ const READS = [
   "busiestDays",
   "paths"
 ];
-const RANGE = { from: "2026-03-01T00:00:00Z", to: "2026-03-08T00:00:00Z" };
+const RANGE = { from: at(0), to: at(7) };
 const QUERY = { eventName: "page_view", metric: "event_count", ...RANGE };
 
 let app: TestApp;

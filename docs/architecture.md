@@ -206,7 +206,7 @@ Notes:
 
 The read endpoints are `GET /api/v1/dashboard/websites/<name>?from=...&to=...`. They require that cookie and return `401` without a valid one. The website is worked out from the token, so the URL carries no Website ID.
 
-`from` and `to` are required ISO 8601 datetimes with `Z` or an offset. `from` is inclusive and `to` is exclusive. A missing or malformed value returns `400`. Encode `+` in an offset as `%2B`.
+`from` and `to` are required ISO 8601 datetimes with `Z` or an offset. `from` is inclusive and `to` is exclusive. A missing or malformed value returns `400`, as does a `from` more than 1 year (366 days) ago or later than `to`. These rules also apply to custom queries. A database statement that runs longer than 8 seconds is cancelled and returns `504`. Encode `+` in an offset as `%2B`.
 
 <name> Response Notes
 visitors
