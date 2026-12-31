@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../../setup/app.js";
 import { seedEvent, seedSession } from "../../../setup/seed.js";
+import { at, daysAgo } from "../../../setup/dates.js";
 
 const PLAN = { path: ["plan"], dataType: "string" };
 const PRICE = { path: ["price"], dataType: "number" };
@@ -10,7 +11,7 @@ let websiteId: string;
 let token: string;
 let sessionId: string;
 
-const signup = (properties: object, occurredAt = "2026-03-02T10:00:00Z") =>
+const signup = (properties: object, occurredAt = at(1, "10:00:00")) =>
   seedEvent(app, websiteId, sessionId, { eventName: "signup", occurredAt, properties });
 
 const catalog = async (path: string[], dataType: string) => {
@@ -29,15 +30,13 @@ const query = (body: object = {}, cookie: string | null = token) =>
     payload: {
       eventName: "signup",
       metric: "event_count",
-      from: "2026-03-01T00:00:00Z",
-      to: "2026-03-08T00:00:00Z",
+      from: at(0),
+      to: at(7),
       ...body
     }
   });
 
 beforeAll(async () => {
-  // the dates below are fixed, and ranges may only go back one year from "now"
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T00:00:00Z") });
   app = await buildTestApp();
 });
 
@@ -49,22 +48,19 @@ beforeEach(async () => {
   sessionId = await seedSession(app, websiteId);
 });
 
-afterAll(async () => {
-  vi.useRealTimers();
-  await app.close();
-});
+afterAll(() => app.close());
 
 describe("POST dashboard query", () => {
   it.each([
-    ["from is more than a year ago", { from: "2025-03-08T00:00:00Z" }],
-    ["from is later than to", { from: "2026-03-09T00:00:00Z" }]
+    ["from is more than a year ago", { from: daysAgo(367) }],
+    ["from is later than to", { from: at(8) }]
   ])("returns 400 when %s", async (_, range) => {
     expect((await query(range)).statusCode).toBe(400);
   });
 
   it("counts one event of the token's website inside the range", async () => {
     await signup({});
-    await signup({}, "2026-03-08T00:00:00Z");
+    await signup({}, at(7));
     await seedEvent(app, websiteId, sessionId);
     const other = await createWebsite(app);
 

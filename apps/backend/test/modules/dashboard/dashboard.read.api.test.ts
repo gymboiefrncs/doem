@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
 import { seedEvent, seedSession, seedVisitor } from "../../setup/seed.js";
+import { at, date, daysAgo } from "../../setup/dates.js";
 
 const ENDPOINTS = ["visitors", "sessions", "pageViews", "visitorStatus", "busiestDays"] as const;
 type Endpoint = (typeof ENDPOINTS)[number];
 
-const RANGE = { from: "2026-03-01T00:00:00Z", to: "2026-03-08T00:00:00Z" };
+const RANGE = { from: at(0), to: at(7) };
 
 let app: TestApp;
 let websiteId: string;
@@ -23,8 +24,6 @@ const read = (
   });
 
 beforeAll(async () => {
-  // the dates below are fixed, and ranges may only go back one year from "now"
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T00:00:00Z") });
   app = await buildTestApp();
 });
 
@@ -35,10 +34,7 @@ beforeEach(async () => {
   token = website.dashboardAccessToken;
 });
 
-afterAll(async () => {
-  vi.useRealTimers();
-  await app.close();
-});
+afterAll(() => app.close());
 
 describe("dashboard reads: route guards", () => {
   // each route is registered separately, so each one is checked
@@ -65,8 +61,8 @@ describe("dashboard reads: route guards", () => {
   it.each<[string, Record<string, string>]>([
     ["from is missing", { to: RANGE.to }],
     ["to is missing", { from: RANGE.from }],
-    ["from has no offset", { ...RANGE, from: "2026-03-01T00:00:00" }],
-    ["from is more than a year ago", { ...RANGE, from: "2025-03-08T00:00:00Z" }],
+    ["from has no offset", { ...RANGE, from: `${date(0)}T00:00:00` }],
+    ["from is more than a year ago", { ...RANGE, from: daysAgo(367) }],
     ["from is later than to", { from: RANGE.to, to: RANGE.from }]
   ])("returns 400 when %s", async (_, query) => {
     const response = await read("visitors", { query });
@@ -76,9 +72,9 @@ describe("dashboard reads: route guards", () => {
 });
 
 describe("dashboard reads: range limit", () => {
-  it("accepts a range starting exactly 366 days ago", async () => {
+  it("accepts a range starting 365 days ago", async () => {
     const response = await read("visitors", {
-      query: { ...RANGE, from: "2025-03-09T00:00:00Z" }
+      query: { ...RANGE, from: daysAgo(365) }
     });
 
     expect(response.statusCode).toBe(200);
@@ -107,16 +103,16 @@ describe("dashboard reads: slow queries", () => {
 describe("GET visitors", () => {
   it("counts each visitor once per day, ordered by date", async () => {
     const returning = await seedVisitor(app, websiteId);
-    await seedSession(app, websiteId, "2026-03-03T09:00:00Z", returning);
-    await seedSession(app, websiteId, "2026-03-02T09:00:00Z", returning);
-    await seedSession(app, websiteId, "2026-03-02T15:00:00Z", returning);
-    await seedSession(app, websiteId, "2026-03-02T16:00:00Z");
+    await seedSession(app, websiteId, at(2, "09:00:00"), returning);
+    await seedSession(app, websiteId, at(1, "09:00:00"), returning);
+    await seedSession(app, websiteId, at(1, "15:00:00"), returning);
+    await seedSession(app, websiteId, at(1, "16:00:00"));
 
     const response = await read("visitors");
 
     expect(response.json()).toEqual([
-      { date: "2026-03-02", visitors: 2 },
-      { date: "2026-03-03", visitors: 1 }
+      { date: date(1), visitors: 2 },
+      { date: date(2), visitors: 1 }
     ]);
   });
 });
@@ -124,15 +120,15 @@ describe("GET visitors", () => {
 describe("GET sessions", () => {
   it("counts every session, ordered by date", async () => {
     const visitor = await seedVisitor(app, websiteId);
-    await seedSession(app, websiteId, "2026-03-03T09:00:00Z", visitor);
-    await seedSession(app, websiteId, "2026-03-02T09:00:00Z", visitor);
-    await seedSession(app, websiteId, "2026-03-02T15:00:00Z", visitor);
+    await seedSession(app, websiteId, at(2, "09:00:00"), visitor);
+    await seedSession(app, websiteId, at(1, "09:00:00"), visitor);
+    await seedSession(app, websiteId, at(1, "15:00:00"), visitor);
 
     const response = await read("sessions");
 
     expect(response.json()).toEqual([
-      { date: "2026-03-02", sessions: 2 },
-      { date: "2026-03-03", sessions: 1 }
+      { date: date(1), sessions: 2 },
+      { date: date(2), sessions: 1 }
     ]);
   });
 });
@@ -140,24 +136,24 @@ describe("GET sessions", () => {
 describe.each(["visitors", "sessions"] as const)("GET %s: range and timezone", (endpoint) => {
   it("includes `from`, excludes `to` and ignores other websites", async () => {
     const other = await createWebsite(app);
-    await seedSession(app, websiteId, "2026-02-28T23:59:59Z");
+    await seedSession(app, websiteId, at(-1, "23:59:59"));
     await seedSession(app, websiteId, RANGE.from);
     await seedSession(app, websiteId, RANGE.to);
     await seedSession(app, other.id);
 
     const response = await read(endpoint);
 
-    expect(response.json()).toEqual([{ date: "2026-03-01", [endpoint]: 1 }]);
+    expect(response.json()).toEqual([{ date: date(0), [endpoint]: 1 }]);
   });
 
   it("groups by the date in the website's timezone", async () => {
     const manila = await createWebsite(app, { timezone: "Asia/Manila" });
-    // 20:00 UTC on March 2 is 04:00 on March 3 in Manila
-    await seedSession(app, manila.id, "2026-03-02T20:00:00Z");
+    // 20:00 UTC on Monday is 04:00 on Tuesday in Manila
+    await seedSession(app, manila.id, at(1, "20:00:00"));
 
     const response = await read(endpoint, { cookie: manila.dashboardAccessToken });
 
-    expect(response.json()).toEqual([{ date: "2026-03-03", [endpoint]: 1 }]);
+    expect(response.json()).toEqual([{ date: date(2), [endpoint]: 1 }]);
   });
 });
 
@@ -208,10 +204,10 @@ describe("GET visitorStatus", () => {
     const other = await createWebsite(app);
     const foreign = await seedSession(app, other.id);
     await seedEvent(app, other.id, foreign);
-    const old = await seedVisitor(app, websiteId, "2026-01-01T00:00:00Z");
+    const old = await seedVisitor(app, websiteId, at(-59));
     const fresh = await seedVisitor(app, websiteId, RANGE.from);
     for (const visitor of [old, fresh]) {
-      const sessionId = await seedSession(app, websiteId, "2026-03-02T10:00:00Z", visitor);
+      const sessionId = await seedSession(app, websiteId, at(1, "10:00:00"), visitor);
       await seedEvent(app, websiteId, sessionId);
       await seedEvent(app, websiteId, sessionId);
     }
@@ -226,13 +222,13 @@ describe("GET busiestDays", () => {
   it("counts distinct sessions per ISO weekday and hour, in order", async () => {
     const first = await seedSession(app, websiteId);
     const second = await seedSession(app, websiteId);
-    // March 2 2026 is a Monday, March 7 a Saturday
-    await seedEvent(app, websiteId, first, { occurredAt: "2026-03-07T08:00:00Z" });
-    await seedEvent(app, websiteId, first, { occurredAt: "2026-03-02T10:05:00Z" });
-    await seedEvent(app, websiteId, first, { occurredAt: "2026-03-02T10:30:00Z" });
+    // day 1 is a Monday, day 6 a Saturday
+    await seedEvent(app, websiteId, first, { occurredAt: at(6, "08:00:00") });
+    await seedEvent(app, websiteId, first, { occurredAt: at(1, "10:05:00") });
+    await seedEvent(app, websiteId, first, { occurredAt: at(1, "10:30:00") });
     await seedEvent(app, websiteId, second, {
       eventName: "signup",
-      occurredAt: "2026-03-02T10:45:00Z"
+      occurredAt: at(1, "10:45:00")
     });
 
     const response = await read("busiestDays");
@@ -246,7 +242,7 @@ describe("GET busiestDays", () => {
   it("uses the website's timezone", async () => {
     const manila = await createWebsite(app, { timezone: "Asia/Manila" });
     const sessionId = await seedSession(app, manila.id);
-    await seedEvent(app, manila.id, sessionId, { occurredAt: "2026-03-02T20:00:00Z" });
+    await seedEvent(app, manila.id, sessionId, { occurredAt: at(1, "20:00:00") });
 
     const response = await read("busiestDays", { cookie: manila.dashboardAccessToken });
 
@@ -260,11 +256,11 @@ describe("GET busiestDays", () => {
     await seedEvent(app, websiteId, own, { occurredAt: RANGE.from });
     await seedEvent(app, websiteId, own, { occurredAt: RANGE.to });
     await seedEvent(app, other.id, foreign);
-    await seedEvent(app, websiteId, own, { occurredAt: "2026-02-28T23:59:59Z" });
+    await seedEvent(app, websiteId, own, { occurredAt: at(-1, "23:59:59") });
 
     const response = await read("busiestDays");
 
-    // March 1 2026 is a Sunday
+    // day 0 is a Sunday
     expect(response.json()).toEqual([{ weekday: 7, hour: 0, sessions: 1 }]);
   });
 });

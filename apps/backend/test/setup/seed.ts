@@ -1,16 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { TestApp } from "./app.js";
+import { at } from "./dates.js";
 
 /*
  * Rows are inserted directly because the dashboard reads filter on `sessions.started_at` and
  * `visitors.first_seen_at`, which tests need to set freely, beyond the range that ingestion accepts.
  */
 
-export const seedVisitor = async (
-  app: TestApp,
-  websiteId: string,
-  firstSeenAt = "2026-03-02T00:00:00Z"
-) => {
+export const seedVisitor = async (app: TestApp, websiteId: string, firstSeenAt = at(1)) => {
   const visitorId = randomUUID();
   await app.pg.query(
     "INSERT INTO visitors (website_id, visitor_id, first_seen_at) VALUES ($1, $2, $3)",
@@ -22,7 +19,7 @@ export const seedVisitor = async (
 export const seedSession = async (
   app: TestApp,
   websiteId: string,
-  startedAt = "2026-03-02T10:00:00Z",
+  startedAt = at(1, "10:00:00"),
   visitorId?: string
 ) => {
   const owner = visitorId ?? (await seedVisitor(app, websiteId, startedAt));
@@ -42,7 +39,7 @@ export const seedEvent = async (
     eventName = "page_view",
     url = "https://example.com/",
     referrer = null as string | null,
-    occurredAt = "2026-03-02T10:00:00Z",
+    occurredAt = at(1, "10:00:00"),
     properties = {} as object
   } = {}
 ) => {

@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
+import { at } from "../../setup/dates.js";
 
 const BASE = "/api/v1/dashboard/websites";
 const READS = [
@@ -11,7 +12,7 @@ const READS = [
   "busiestDays",
   "paths"
 ];
-const RANGE = { from: "2026-03-01T00:00:00Z", to: "2026-03-08T00:00:00Z" };
+const RANGE = { from: at(0), to: at(7) };
 const QUERY = { eventName: "page_view", metric: "event_count", ...RANGE };
 
 let app: TestApp;
@@ -43,18 +44,13 @@ const repeat = async (times: number, send: (index: number) => ReturnType<typeof 
 };
 
 beforeAll(async () => {
-  // the dates below are fixed, and ranges may only go back one year from "now"
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T00:00:00Z") });
   app = await buildTestApp();
   await resetDB(app);
   const website = await createWebsite(app);
   cookie = `dashboard_token=${website.dashboardAccessToken}`;
 });
 
-afterAll(async () => {
-  vi.useRealTimers();
-  await app.close();
-});
+afterAll(() => app.close());
 
 describe("dashboard rate limits", () => {
   it("allows 120 reads a minute, shared by all GET routes", async () => {
