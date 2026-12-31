@@ -85,6 +85,25 @@ describe("dashboard reads: range limit", () => {
   });
 });
 
+describe("dashboard reads: slow queries", () => {
+  it("returns 504 when a statement runs past the database timeout", async () => {
+    const blocker = await app.pg.connect();
+
+    try {
+      // the read has to wait for this lock, so the database cancels it
+      await blocker.query("BEGIN");
+      await blocker.query("LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE");
+
+      const response = await read("visitors");
+
+      expect(response.statusCode).toBe(504);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+  }, 15000);
+});
+
 describe("GET visitors", () => {
   it("counts each visitor once per day, ordered by date", async () => {
     const returning = await seedVisitor(app, websiteId);

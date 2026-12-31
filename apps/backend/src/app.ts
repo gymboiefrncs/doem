@@ -12,6 +12,11 @@ import cookie from "@fastify/cookie";
 import { metricsRoutes } from "./modules/metrics/metrics.routes.js";
 import { dashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
 
+// Shorter than handlerTimeout, so the database stops a slow statement before the request is given up
+const STATEMENT_TIMEOUT_MS = 8000;
+// Postgres error code for a cancelled statement
+const QUERY_CANCELED = "57014";
+
 export const buildApp = async () => {
   const fastify = Fastify({
     logger: true,
@@ -32,7 +37,8 @@ export const buildApp = async () => {
   await fastify.register(fastifyEnv, envOptions);
 
   await fastify.register(postgres, {
-    connectionString: fastify.config.DATABASE_URL
+    connectionString: fastify.config.DATABASE_URL,
+    statement_timeout: STATEMENT_TIMEOUT_MS
   });
 
   fastify.setErrorHandler((error, request, reply) => {
@@ -79,7 +85,7 @@ export const buildApp = async () => {
         });
       }
 
-      if (err.code === "FST_ERR_HANDLER_TIMEOUT") {
+      if (err.code === "FST_ERR_HANDLER_TIMEOUT" || err.code === QUERY_CANCELED) {
         return reply.status(504).send({
           type: "about:blank",
           title: "Gateway timeout",
