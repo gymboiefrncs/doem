@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
 
 const BASE = "/api/v1/dashboard/websites";
@@ -43,13 +43,18 @@ const repeat = async (times: number, send: (index: number) => ReturnType<typeof 
 };
 
 beforeAll(async () => {
+  // the dates below are fixed, and ranges may only go back one year from "now"
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T00:00:00Z") });
   app = await buildTestApp();
   await resetDB(app);
   const website = await createWebsite(app);
   cookie = `dashboard_token=${website.dashboardAccessToken}`;
 });
 
-afterAll(() => app.close());
+afterAll(async () => {
+  vi.useRealTimers();
+  await app.close();
+});
 
 describe("dashboard rate limits", () => {
   it("allows 120 reads a minute, shared by all GET routes", async () => {

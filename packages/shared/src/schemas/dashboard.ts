@@ -4,10 +4,23 @@ export const dashboardTokenSchema = z.object({
   dashboardToken: z.string().trim().min(1, "Invalid token").max(200, "Invalid token")
 });
 
-export const queryDateSchema = z.object({
-  from: z.iso.datetime({ offset: true }),
-  to: z.iso.datetime({ offset: true })
-});
+// 366 days, so that "one year ago" stays valid across a leap day
+const MAX_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
+
+export const queryDateSchema = z
+  .object({
+    from: z.iso
+      .datetime({ offset: true })
+      .refine(
+        (from) => Date.parse(from) >= Date.now() - MAX_RANGE_MS,
+        "from cannot be more than 1 year ago"
+      ),
+    to: z.iso.datetime({ offset: true })
+  })
+  .refine(({ from, to }) => Date.parse(from) <= Date.parse(to), {
+    message: "from cannot be later than to",
+    path: ["from"]
+  });
 
 export const websiteIdParamsSchema = z.object({
   websiteId: z.string().trim()

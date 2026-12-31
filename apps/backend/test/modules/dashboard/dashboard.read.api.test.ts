@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../setup/app.js";
 import { seedEvent, seedSession, seedVisitor } from "../../setup/seed.js";
 
@@ -23,6 +23,8 @@ const read = (
   });
 
 beforeAll(async () => {
+  // the dates below are fixed, and ranges may only go back one year from "now"
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T00:00:00Z") });
   app = await buildTestApp();
 });
 
@@ -33,7 +35,10 @@ beforeEach(async () => {
   token = website.dashboardAccessToken;
 });
 
-afterAll(() => app.close());
+afterAll(async () => {
+  vi.useRealTimers();
+  await app.close();
+});
 
 describe("dashboard reads: route guards", () => {
   // each route is registered separately, so each one is checked
@@ -60,11 +65,23 @@ describe("dashboard reads: route guards", () => {
   it.each<[string, Record<string, string>]>([
     ["from is missing", { to: RANGE.to }],
     ["to is missing", { from: RANGE.from }],
-    ["from has no offset", { ...RANGE, from: "2026-03-01T00:00:00" }]
+    ["from has no offset", { ...RANGE, from: "2026-03-01T00:00:00" }],
+    ["from is more than a year ago", { ...RANGE, from: "2025-03-08T00:00:00Z" }],
+    ["from is later than to", { from: RANGE.to, to: RANGE.from }]
   ])("returns 400 when %s", async (_, query) => {
     const response = await read("visitors", { query });
 
     expect(response.statusCode).toBe(400);
+  });
+});
+
+describe("dashboard reads: range limit", () => {
+  it("accepts a range starting exactly 366 days ago", async () => {
+    const response = await read("visitors", {
+      query: { ...RANGE, from: "2025-03-09T00:00:00Z" }
+    });
+
+    expect(response.statusCode).toBe(200);
   });
 });
 

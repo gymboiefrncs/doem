@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTestApp, createWebsite, resetDB, type TestApp } from "../../../setup/app.js";
 import { seedEvent, seedSession } from "../../../setup/seed.js";
 
@@ -36,6 +36,8 @@ const query = (body: object = {}, cookie: string | null = token) =>
   });
 
 beforeAll(async () => {
+  // the dates below are fixed, and ranges may only go back one year from "now"
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T00:00:00Z") });
   app = await buildTestApp();
 });
 
@@ -47,9 +49,19 @@ beforeEach(async () => {
   sessionId = await seedSession(app, websiteId);
 });
 
-afterAll(() => app.close());
+afterAll(async () => {
+  vi.useRealTimers();
+  await app.close();
+});
 
 describe("POST dashboard query", () => {
+  it.each([
+    ["from is more than a year ago", { from: "2025-03-08T00:00:00Z" }],
+    ["from is later than to", { from: "2026-03-09T00:00:00Z" }]
+  ])("returns 400 when %s", async (_, range) => {
+    expect((await query(range)).statusCode).toBe(400);
+  });
+
   it("counts one event of the token's website inside the range", async () => {
     await signup({});
     await signup({}, "2026-03-08T00:00:00Z");
