@@ -26,6 +26,9 @@ DOEM does not ask for accounts or names, but it is **not anonymous**:
 There are no user accounts. Website owner access is a **dashboard token** and a **recovery key**, generated once at registration.
 
 - There is no email-based recovery.
+- Registering requires editing the domain's DNS. Sites on shared domains such as `*.vercel.app` or `github.io` cannot be registered.
+- DNS is only checked when the owner asks. A registration that is not verified within 48 hours expires.
+- Ownership is not checked again after registration.
 - There is no multi-user access or account management.
 - Credentials are only stored as hashes and cannot be shown again.
 

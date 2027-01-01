@@ -43,3 +43,9 @@ export class InvalidQueryError extends BaseError {
   readonly title = "Bad Request";
   readonly type = "about:blank";
 }
+
+export class ServiceUnavailableError extends BaseError {
+  readonly status = 503;
+  readonly title = "Service Unavailable";
+  readonly type = "about:blank";
+}

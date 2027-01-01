@@ -47,6 +47,12 @@ export const limitRegistration = createRateLimiter({
   duration: 60 * 60
 });
 
+export const limitVerification = createRateLimiter({
+  keyPrefix: "website-verify",
+  points: 5,
+  duration: 60
+});
+
 export const limitByIp = createRateLimiter({
   keyPrefix: "track-event",
   points: 120,
