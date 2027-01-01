@@ -13,20 +13,31 @@ export async function buildTestApp() {
 export type TestApp = Awaited<ReturnType<typeof buildTestApp>>;
 
 export const resetDB = async (app: TestApp) => {
-  return app.pg.query("TRUNCATE TABLE websites RESTART IDENTITY CASCADE");
+  return app.pg.query("TRUNCATE TABLE websites, pending_registrations RESTART IDENTITY CASCADE");
 };
 
 /**
- * Registers a website through the service, so tests of other modules can set one up without
- * depending on the HTTP endpoint. Every call gets its own domain, since domains are unique.
+ * Registers and verifies a website through the service, with a DNS lookup that always finds the
+ * record, so tests of other modules can set one up without depending on the HTTP endpoints.
+ * Every call gets its own domain, since domains are unique.
  */
-export const createWebsite = (
+export const createWebsite = async (
   app: TestApp,
   overrides: Parameters<typeof buildWebsiteInput>[0] = {}
-) =>
-  websiteService(websiteRepository(app.pg), app.config.TOKEN_SECRET).register(
+) => {
+  let recordValue = "";
+  const service = websiteService(websiteRepository(app.pg), app.config.TOKEN_SECRET, async () => [
+    recordValue
+  ]);
+
+  const website = await service.register(
     buildWebsiteInput({ domain: `${randomUUID()}.com`, ...overrides })
   );
+  recordValue = website.verification.recordValue;
+  await service.verify(website.dashboardAccessToken);
+
+  return website;
+};
 
 type Table = "websites" | "visitors" | "sessions" | "events";
 

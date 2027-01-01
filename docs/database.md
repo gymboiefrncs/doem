@@ -27,6 +27,8 @@ The SDK generates `visitor_id`, `session_id`, and `event_id`, so they are only u
 5. Create `sessions` table.
 6. Create `events` table.
 7. Remove the surrogate `id` columns from `visitors`, `sessions`, and `events`, and replace them with composite primary keys.
+8. Create `property_paths` table.
+9. Create `pending_registrations` table.
 
 ---
 
@@ -44,6 +46,24 @@ Registered website properties.
 | `recovery_key_hash`    | TEXT         | Not null                                      | Hash of the recovery key. The original key is returned to the owner once, at registration.             |
 | `created_at`           | TIMESTAMPTZ  | Default `current_timestamp`                   | When the website was registered.                                                                       |
 | `updated_at`           | TIMESTAMPTZ  | Default `current_timestamp`                   | Intended to track the last modification. Nothing updates it yet, so it currently equals `created_at`.  |
+
+---
+
+## Table: `pending_registrations`
+
+Registrations waiting for DNS verification. Verifying one moves it to `websites` with the same `id` and deletes every row for that domain. Expired rows are deleted when someone next registers.
+
+| Column                 | Type         | Constraints                     | Description                                                    |
+| ---------------------- | ------------ | ------------------------------- | -------------------------------------------------------------- |
+| `id`                   | UUID         | Primary key, default `uuidv7()` | Becomes the Website ID.                                        |
+| `name`                 | VARCHAR(100) | Not null                        | Display name chosen by the owner.                              |
+| `domain`               | VARCHAR(255) | Not null, **not** unique        | Several people can claim a domain until one of them proves it. |
+| `timezone`             | VARCHAR(100) | Not null                        | The website's preferred timezone.                              |
+| `verification_token`   | TEXT         | Not null                        | Value expected in the DNS TXT record. Not a secret.            |
+| `dashboard_token_hash` | TEXT         | Not null, unique                | Hash of the dashboard access token.                            |
+| `recovery_key_hash`    | TEXT         | Not null                        | Hash of the recovery key.                                      |
+| `created_at`           | TIMESTAMPTZ  | Not null, default now           | When the registration started.                                 |
+| `expires_at`           | TIMESTAMPTZ  | Not null                        | 48 hours after `created_at`.                                   |
 
 ---
 
