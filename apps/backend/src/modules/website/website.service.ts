@@ -76,6 +76,8 @@ export const websiteService = (
 
       const pending = await repo.findPendingByTokenHash(tokenHash);
       if (!pending) {
+        const activated = await repo.findByTokenHash(tokenHash);
+        if (activated) return verified(activated);
         throw new ResourceNotFoundError("No pending registration. It may have expired.");
       }
 
