@@ -11,6 +11,7 @@ import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import { metricsRoutes } from "./modules/metrics/metrics.routes.js";
 import { dashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
+import { recoveryRoutes } from "./modules/recovery/recovery.routes.js";
 
 // Shorter than handlerTimeout, so the database stops a slow statement before the request is given up
 const STATEMENT_TIMEOUT_MS = 8000;
@@ -118,6 +119,7 @@ export const buildApp = async () => {
 
   await fastify.register(websiteRoutes, { prefix: "/api/v1" });
   await fastify.register(eventRoutes, { prefix: "/api/v1" });
+  await fastify.register(recoveryRoutes, { prefix: "/api/v1" });
   await fastify.register(dashboardRoutes, { prefix: "/api/v1/dashboard" });
   await fastify.register(metricsRoutes, { prefix: "/api/v1" });
 

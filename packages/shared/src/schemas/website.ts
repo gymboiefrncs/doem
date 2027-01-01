@@ -1,23 +1,25 @@
 import z from "zod";
 
+export const domainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  // www.example.com and example.com are one website. Other subdomains are their own.
+  .overwrite((domain) => domain.replace(/^www\./, ""))
+  .min(1, "Domain is required")
+  .max(255, "Domain must be at most 255 characters")
+  .regex(
+    /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/,
+    "Domain must be a hostname like example.com"
+  );
+
 export const registerWebsiteSchema = z.object({
   name: z
     .string()
     .trim()
     .min(1, "Name is required")
     .max(100, "Name must be at most 100 characters"),
-  domain: z
-    .string()
-    .trim()
-    .toLowerCase()
-    // www.example.com and example.com are one website. Other subdomains are their own.
-    .overwrite((domain) => domain.replace(/^www\./, ""))
-    .min(1, "Domain is required")
-    .max(255, "Domain must be at most 255 characters")
-    .regex(
-      /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/,
-      "Domain must be a hostname like example.com"
-    ),
+  domain: domainSchema,
   timezone: z
     .string()
     .min(1, "Timezone is required")

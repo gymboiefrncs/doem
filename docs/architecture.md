@@ -60,6 +60,7 @@ Each feature is a module with the same layering: routes → controller → servi
 | App assembly: CORS, env, Postgres plugin, global error handler                                   | `src/app.ts`, `src/server.ts`   |
 | Env validation (`DATABASE_URL`, `TOKEN_SECRET`, `PORT`)                                          | `src/config/env.ts`             |
 | Website registration                                                                             | `src/modules/website/`          |
+| Credential recovery                                                                              | `src/modules/recovery/`         |
 | Dashboard sign-in and analytics reads                                                            | `src/modules/dashboard/`        |
 | Rate limiting                                                                                    | `src/utils/rateLimiter.ts`      |
 | Event ingestion (service orchestrates, helpers filter and build responses, repository holds SQL) | `src/modules/event/`            |
@@ -110,6 +111,21 @@ A website exists only after its owner proves control of the domain with a DNS re
 - Verify doubles as the status check. It returns `404` if there is no registration for the token, including one that has expired, and `503` if DNS cannot be queried.
 - A pending registration lasts 48 hours. Expired ones are deleted when someone next registers. DNS is only checked when Verify is called.
 - Rate limits, per IP: 5 registrations an hour and 5 verifications a minute.
+
+### Credential recovery
+
+**Lost dashboard token.** `POST /api/v1/websites/recovery/token` with `{ "domain", "recoveryKey" }` returns a new dashboard token. The old token, and any session signed in with it, stops working. The recovery key stays valid. A wrong key and an unknown domain get the same `401`.
+
+**Lost or compromised recovery key.** The owner proves control of the domain again.
+
+1. `POST /api/v1/websites/recovery` with `{ "domain" }` returns a `requestSecret`, the expiry time and a TXT record to add at `_doem-recovery.<domain>`. Both values are stored only as hashes. An unregistered domain returns `404`.
+2. The owner adds the record and calls `POST /api/v1/websites/recovery/verify` with `{ "requestSecret" }`.
+3. If a record at that name matches, both credentials are replaced and returned once, and every open request for the website is deleted. The owner can then remove the record. Otherwise the status is `pending`.
+
+- The DNS value is public, so it only proves control of the domain. The request secret ties the recovery to whoever started it.
+- Nothing changes until verification succeeds, and a website can have several open requests, so starting one cannot lock the owner out.
+- Requests last 48 hours. Expired ones are deleted when someone next starts a recovery.
+- Rate limits, per IP: 5 token recoveries in 15 minutes, 5 started recoveries an hour and 5 verifications a minute.
 
 ### SDK initialization
 
@@ -430,7 +446,7 @@ erDiagram
 
 - The **Website ID is public** and identifies a property. It is not a secret.
 - The **dashboard token** and **recovery key** are independent secrets, stored only as hashes.
-- **Domain ownership is checked once**, with a DNS TXT record, when the website is registered.
+- **Domain ownership is checked** with a DNS TXT record at registration, and again when the recovery key is lost.
 - Visitor and session IDs are pseudonymous, not verified identities.
 - Ingestion checks that the website exists and that sessions belong to the claimed visitor.
 - Dashboard reads are scoped to the website that owns the token in the cookie.

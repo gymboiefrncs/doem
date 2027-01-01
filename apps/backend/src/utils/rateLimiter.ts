@@ -53,6 +53,24 @@ export const limitVerification = createRateLimiter({
   duration: 60
 });
 
+export const limitTokenRecovery = createRateLimiter({
+  keyPrefix: "recovery-token",
+  points: 5,
+  duration: 15 * 60
+});
+
+export const limitRecoveryStart = createRateLimiter({
+  keyPrefix: "recovery-start",
+  points: 5,
+  duration: 60 * 60
+});
+
+export const limitRecoveryVerification = createRateLimiter({
+  keyPrefix: "recovery-verify",
+  points: 5,
+  duration: 60
+});
+
 export const limitByIp = createRateLimiter({
   keyPrefix: "track-event",
   points: 120,

@@ -28,7 +28,8 @@ There are no user accounts. Website owner access is a **dashboard token** and a 
 - There is no email-based recovery.
 - Registering requires editing the domain's DNS. Sites on shared domains such as `*.vercel.app` or `github.io` cannot be registered.
 - DNS is only checked when the owner asks. A registration that is not verified within 48 hours expires.
-- Ownership is not checked again after registration.
+- Ownership is not checked again unless the owner recovers through DNS.
+- Whoever controls a domain's DNS can recover its website, including past analytics. A new owner of the domain can do this too.
 - There is no multi-user access or account management.
 - Credentials are only stored as hashes and cannot be shown again.
 
